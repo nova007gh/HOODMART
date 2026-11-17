@@ -3,13 +3,14 @@ import { Inter } from 'next/font/google'
 import './globals.css'
 import { Toaster } from 'react-hot-toast'
 import { Providers } from './providers'
+import { BASE_PATH } from '@/lib/base-path'
 
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
   title: 'EMDPOS Retail OS 2.0',
   description: 'Modern Point of Sale System for Retail Businesses',
-  manifest: '/manifest.json',
+  manifest: `${BASE_PATH}/manifest.json`,
 }
 
 export const viewport: Viewport = {

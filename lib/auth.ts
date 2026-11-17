@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client'
+import { apiUrl } from '@/lib/base-path'
 
 export interface User {
   email: string
@@ -145,7 +146,7 @@ export async function createUser(email: string, password: string, name: string, 
         console.error('createUser: No storeId in session')
         return false
       }
-      const res = await fetch('/api/create-employee', {
+      const res = await fetch(apiUrl('/api/create-employee'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalized, password, name, role, permissions, storeId }),

@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
+const basePath = process.env.EMDPOS_BASE_PATH || '/pos';
+
 const nextConfig = {
+  basePath,
   images: {
     remotePatterns: [
       {
@@ -16,6 +19,7 @@ const nextConfig = {
   },
   env: {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:8080',
+    NEXT_PUBLIC_BASE_PATH: basePath,
   },
   webpack: (config) => {
     config.resolve.fallback = {

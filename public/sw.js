@@ -1,15 +1,15 @@
-const CACHE_NAME = 'hoodmart-v2.3.0';
+const CACHE_NAME = 'hoodmart-v2.4.0';
 const urlsToCache = [
-  '/',
-  '/login',
-  '/dashboard',
-  '/pos',
-  '/inventory',
-  '/products',
-  '/customers',
-  '/branches',
-  '/manifest.json',
-  '/icons/icon.svg'
+  '/pos/',
+  '/pos/login',
+  '/pos/dashboard',
+  '/pos/pos',
+  '/pos/inventory',
+  '/pos/products',
+  '/pos/customers',
+  '/pos/branches',
+  '/pos/manifest.json',
+  '/pos/icons/icon.svg'
 ];
 
 self.addEventListener('install', (event) => {

@@ -1,4 +1,5 @@
 import { getSession, getStoreId } from '@/lib/auth'
+import { apiUrl } from '@/lib/base-path'
 import * as sync from '@/lib/sync'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client'
 
@@ -169,7 +170,7 @@ export function onNotificationsChange(cb: () => void): () => void {
 /** Fire-and-forget email to the store admin. Never throws. */
 export async function emailAdmin(subject: string, html: string): Promise<void> {
   try {
-    await fetch('/api/email', {
+    await fetch(apiUrl('/api/email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: 'admin', subject, html }),

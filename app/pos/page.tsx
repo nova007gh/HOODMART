@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { apiUrl } from '@/lib/base-path'
 import { AuthGuard } from '@/components/auth-guard'
 import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -236,7 +237,7 @@ export default function POSPage() {
 
   const handleEmails = async (s: Sale) => {
     const send = (body: any) =>
-      fetch('/api/email', {
+      fetch(apiUrl('/api/email'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
