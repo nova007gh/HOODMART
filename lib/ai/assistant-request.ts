@@ -9,7 +9,9 @@ import type { User } from '@/lib/auth'
 export async function askAssistant(question: string, user: User, permissions: AIPermission[], conversationId?: string) {
   const previous = conversationId ? conversationStore.getMessages(conversationId).slice(-1)[0] : null
   const followUp = previous?.model === 'verified sales analytics' && /^(who|which|what about|how about|and|by |compare|breakdown)/i.test(question)
-  const needsServer = followUp || ['cashier', 'salesgirl'].includes(user.role) || /sale|sold|revenue|staff|cashier|salesperson|sales person|employee|activit|summary|performance|analy[sz]/i.test(question)
+  // Admin bypass: administrators can ask any natural language question about the business
+  const isAdmin = permissions.includes('ai.view_audit_data') || permissions.includes('ai.export_results')
+  const needsServer = followUp || (!isAdmin && ['cashier', 'salesgirl'].includes(user.role)) || /sale|sold|revenue|staff|cashier|salesperson|sales person|employee|activit|summary|performance|analy[sz]/i.test(question)
   if (!needsServer) return { ...processQuestion(question, user, permissions, conversationId), model: 'local' }
   if (!canAccessAI(user.role)) throw new Error('You do not have permission to use Kofi AI.')
   const rate = checkRateLimit()
