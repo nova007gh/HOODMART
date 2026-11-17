@@ -207,7 +207,7 @@ export default function POSPage() {
 
   const receiptHtml = (s: Sale) => `
     <div style="font-family:monospace;max-width:300px;">
-      <h2 style="text-align:center;margin:0;">HOODMART</h2>
+      <h2 style="text-align:center;margin:0;">EMDPOS</h2>
       <p style="text-align:center;font-size:12px;color:#555;">${formatDateTime(s.timestamp)}<br>${s.paymentMethod}<br>Salesperson: ${s.userName || s.userEmail || 'N/A'}</p>
       <hr style="border:0;border-top:1px solid #000;"/>
       ${s.items.map((i) => `<div style="display:flex;justify-content:space-between;font-size:13px;"><span>${i.name} x${i.qty}</span><span>${money(i.price * i.qty)}</span></div>`).join('')}
@@ -245,7 +245,7 @@ export default function POSPage() {
         .catch(() => ({ ok: false, skipped: true }))
 
     if (customerEmail) {
-      send({ to: customerEmail, subject: 'Your HOODMART Receipt', html: receiptHtml(s) }).then((data) => {
+      send({ to: customerEmail, subject: 'Your EMDPOS Receipt', html: receiptHtml(s) }).then((data) => {
         if (data.ok) toast.success('Receipt emailed to customer')
         else if (data.error && data.error !== 'Email not configured') toast.error(data.error)
       })
@@ -263,7 +263,7 @@ export default function POSPage() {
       html: `
         <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;color:#18181b;">
           <div style="background:#18181b;padding:16px 20px;border-radius:8px 8px 0 0;">
-            <h2 style="margin:0;color:#facc15;font-size:18px;">HOODMART · Sale Alert</h2>
+            <h2 style="margin:0;color:#facc15;font-size:18px;">EMDPOS · Sale Alert</h2>
           </div>
           <div style="border:1px solid #e4e4e7;border-top:0;padding:20px;border-radius:0 0 8px 8px;">
             <p style="margin:0 0 12px;font-size:14px;">
@@ -767,7 +767,7 @@ export default function POSPage() {
 
                 {/* Store info */}
                 <div className="text-center border-b border-zinc-300 pb-3">
-                  <p className="font-bold text-lg">HOODMART</p>
+                  <p className="font-bold text-lg">EMDPOS</p>
                   <p className="text-xs text-zinc-500">{new Date(receipt.timestamp).toLocaleString()}</p>
                   <p className="text-xs text-zinc-500 uppercase">{receipt.paymentMethod}</p>
                   <p className="text-xs text-zinc-500">Served by: {receipt.userName || receipt.userEmail || 'Unknown'}</p>

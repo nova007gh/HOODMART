@@ -38,7 +38,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'HOODMART Retail OS',
+    title: 'EMDPOS Retail OS',
     backgroundColor: '#0a0a0a',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -121,7 +121,7 @@ function createMenu() {
     {
       label: 'Help',
       submenu: [
-        { label: 'About HOODMART', click: () => shell.openExternal('https://hoodmart.vercel.app') },
+        { label: 'About EMDPOS', click: () => shell.openExternal('http://45.140.201.112') },
         { label: 'Support', click: () => shell.openExternal('mailto:hoodmart@gmail.com') },
       ],
     },

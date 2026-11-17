@@ -7,7 +7,7 @@ import { Providers } from './providers'
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'HOODMART Retail OS 2.0',
+  title: 'EMDPOS Retail OS 2.0',
   description: 'Modern Point of Sale System for Retail Businesses',
   manifest: '/manifest.json',
 }

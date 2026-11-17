@@ -23,7 +23,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   if (!mounted || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-zinc-900 text-zinc-400">
-        Loading HOODMART…
+        Loading EMDPOS…
       </div>
     )
   }
@@ -37,7 +37,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen flex items-center justify-center bg-zinc-900 text-zinc-400">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-yellow-500 mx-auto mb-4"></div>
-          <p>Syncing your data from HOODMART…</p>
+          <p>Syncing your data from EMDPOS…</p>
         </div>
       </div>
     )

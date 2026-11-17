@@ -1,6 +1,6 @@
 export const metadata = {
-  title: 'Dashboard | HOODMART',
-  description: 'HOODMART dashboard',
+  title: 'Dashboard | EMDPOS',
+  description: 'EMDPOS dashboard',
 }
 
 export default function DashboardLayoutWrapper({

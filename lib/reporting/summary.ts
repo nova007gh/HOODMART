@@ -69,7 +69,7 @@ function ascii(input: string, max: number) {
 
 export function reportSMS(kind: 'daily' | 'monthly', period: string, report: SalesReport, cashier = ''): string {
   const label = kind === 'daily' ? `Shift ${ascii(cashier, 20)} ${period}` : `Month ${period}`
-  const core = `HOODMART ${label}: GHS ${report.revenue.toFixed(2)}; ${report.transactions} sales; ${report.items} items.`
+  const core = `EMDPOS ${label}: GHS ${report.revenue.toFixed(2)}; ${report.transactions} sales; ${report.items} items.`
   const best = report.bestItem ? ` Top: ${ascii(report.bestItem.name, 24)} x${report.bestItem.quantity}.` : ''
   const text = `${core}${best}`
   if (text.length > 160) {

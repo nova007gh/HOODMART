@@ -58,7 +58,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const { session, logout } = useAuth()
-  const [storeName, setStoreName] = useState('HOODMART')
+  const [storeName, setStoreName] = useState('EMDPOS')
   const [isOnline, setIsOnline] = useState(true)
   const [pendingCount, setPendingCount] = useState(0)
 
@@ -93,9 +93,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       try { localStorage.setItem('hoodmart_store_name', name) } catch {}
     } else {
       try {
-        setStoreName(localStorage.getItem('hoodmart_store_name') || 'HOODMART')
+        setStoreName(localStorage.getItem('hoodmart_store_name') || 'EMDPOS')
       } catch {
-        setStoreName('HOODMART')
+        setStoreName('EMDPOS')
       }
     }
   }, [session])
@@ -241,7 +241,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           <SubscriptionGuard>{children}</SubscriptionGuard>
         </div>
         <footer className="mt-auto px-4 py-3 border-t border-zinc-800 text-xs text-zinc-500 text-center space-y-1">
-          <p>© HOODMART Retail OS 2026, All rights reserved.</p>
+          <p>© EMDPOS Retail OS 2026, All rights reserved.</p>
           <p>hoodmart@gmail.com</p>
         </footer>
       </main>

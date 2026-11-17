@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
       amount,
       msisdn,
       transactionId,
-      narration: `HOODMART ${plan} plan subscription`,
+      narration: `EMDPOS ${plan} plan subscription`,
       callbackUrl,
     })
 

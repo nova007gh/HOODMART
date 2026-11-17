@@ -30,7 +30,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return watchAppUpdates(() => {
       toast((t) => (
         <div className="space-y-2 text-sm">
-          <p>A HOODMART update is ready. Finish your current work, then update the app.</p>
+          <p>A EMDPOS update is ready. Finish your current work, then update the app.</p>
           <div className="flex gap-3">
             <button className="font-semibold underline" onClick={() => {
               if (navigator.onLine) window.location.reload()

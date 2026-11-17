@@ -39,7 +39,7 @@ function buildBackup() {
 }
 
 export default function SettingsPage() {
-  const [storeName, setStoreName] = useState('HOODMART Store')
+  const [storeName, setStoreName] = useState('EMDPOS Store')
   const [address, setAddress] = useState('')
   const [lowStock, setLowStock] = useState(true)
   const [newPassword, setNewPassword] = useState('')
@@ -51,7 +51,7 @@ export default function SettingsPage() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    setStoreName(localStorage.getItem('hoodmart_store_name') || 'HOODMART Store')
+    setStoreName(localStorage.getItem('hoodmart_store_name') || 'EMDPOS Store')
     setAddress(localStorage.getItem('hoodmart_store_address') || '')
     setLowStock(localStorage.getItem('hoodmart_low_stock') !== 'false')
     setEmailAlerts(localStorage.getItem('hoodmart_email_alerts') !== 'false')

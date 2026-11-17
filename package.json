@@ -1,7 +1,7 @@
 {
-  "name": "hoodmart-retail-os",
+  "name": "emdpos-retail-os",
   "version": "2.0.0",
-  "description": "HOODMART Retail Point of Sale System - Next.js Cross-Platform",
+  "description": "EMDPOS Retail Point of Sale System - Next.js Cross-Platform",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -74,8 +74,8 @@
   },
   "main": "main.js",
   "build": {
-    "appId": "com.hoodmart.retail",
-    "productName": "HOODMART Retail OS",
+    "appId": "com.emdpos.retail",
+    "productName": "EMDPOS Retail OS",
     "directories": {
       "output": "dist",
       "buildResources": "build-resources"
@@ -140,7 +140,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "HOODMART Retail OS"
+      "shortcutName": "EMDPOS Retail OS"
     }
   }
 }

@@ -1,6 +1,6 @@
 export const metadata = {
-  title: 'Login | HOODMART',
-  description: 'Sign in to HOODMART',
+  title: 'Login | EMDPOS',
+  description: 'Sign in to EMDPOS',
 }
 
 export default function AuthLayout({

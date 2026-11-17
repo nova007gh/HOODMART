@@ -259,7 +259,7 @@ export async function login(email: string, password: string): Promise<Session | 
         user: { email: normalized, name, role, permissions, storeId, avatar, phone },
         loggedInAt: Date.now(),
         storeId,
-        storeName: storeName || data.user.user_metadata?.store_name || 'HOODMART',
+        storeName: storeName || data.user.user_metadata?.store_name || 'EMDPOS',
       }
       try {
         if (typeof window !== 'undefined') localStorage.setItem(SESSION_KEY, JSON.stringify(session))
