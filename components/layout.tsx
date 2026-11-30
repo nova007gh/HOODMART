@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { hasPermission, isAdmin, PERMISSIONS } from '@/lib/auth'
+import { apiUrl } from '@/lib/base-path'
 import { Button } from '@/components/ui/button'
 import { SubscriptionGuard, SubscriptionBanner } from '@/components/subscription-guard'
 import { NotificationBell } from '@/components/notification-bell'
@@ -126,7 +127,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             {/* Store Logo - bold and bright with girlish polish */}
             <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-pink-400/50 bg-pink-500/10 shadow-[0_0_15px_rgba(255,185,220,0.4)]">
               <img
-                src="/logo-emdpos.png"
+                src={apiUrl('/logo-emdpos.png')}
                 alt="N&G MINI MART"
                 className="h-10 w-10 object-contain"
                 style={{ width: '36px', height: '36px' }}

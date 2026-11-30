@@ -219,7 +219,7 @@ export default function POSPage() {
       <div style="text-align:center; margin-bottom: 12px;">
         <div style="width: 60px; height: 60px; margin: 0 auto 12px; border: 3px solid #e8d1f5; border-radius: 15px; background: linear-gradient(135deg, #ffd1e8 0%, #ffc1f3 100%); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(255,185,220,0.4);">
           <img
-            src="/logo-emdpos.png"
+            src="${apiUrl('/logo-emdpos.png')}"
             alt="N&G MINI MART"
             style="width: 48px; height: 48px; object-contain; filter: drop-shadow(0 4px 8px rgba(255,185,220,0.6));"
           />
