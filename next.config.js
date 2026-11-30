@@ -30,6 +30,19 @@ const nextConfig = {
     };
     return config;
   },
+  async redirects() {
+    // The app is served under basePath. Send bare domain visitors to it
+    // instead of showing a 404 at the root.
+    if (!basePath) return [];
+    return [
+      {
+        source: '/',
+        destination: basePath,
+        basePath: false,
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {
