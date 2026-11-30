@@ -161,10 +161,13 @@ export default function ProductsPage() {
     setUploadingImg(true)
     try {
       const result = await optimizeImage(file, {
-        maxSize: 600,
-        square: false,
-        maxBytes: 150 * 1024, // 150KB cap — crisp on a product card at any density
-        quality: 0.82,
+        // Product thumbnails are shown small (40-64px), so 192px is plenty.
+        // Keeping each image under 12KB is what lets the full product list
+        // fit in localStorage (~5MB) and sync to other devices quickly.
+        maxSize: 192,
+        square: true,
+        maxBytes: 12 * 1024,
+        quality: 0.7,
         format: 'auto',
       })
       setForm((f) => ({ ...f, image: result.dataUrl }))

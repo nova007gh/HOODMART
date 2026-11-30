@@ -17,11 +17,15 @@
  */
 
 import { flushPending } from '@/lib/sync'
-import { resyncAuthoritative } from '@/lib/fresh-data'
+import { resyncAuthoritative, syncIncremental } from '@/lib/fresh-data'
 import { getStoreId, recoverStoreId } from '@/lib/auth'
 
 const DATA_EVENT = 'hoodmart:data-changed'
-const POLL_MS = 15_000
+// Steady-state polling is incremental (only changed rows). A full snapshot
+// is pulled on first run, on manual sync, and every 6 hours.
+const POLL_MS = 60_000
+const FULL_SYNC_MS = 6 * 60 * 60 * 1000
+let lastFullSync = 0
 
 let started = false
 let timer: ReturnType<typeof setInterval> | null = null
@@ -63,7 +67,7 @@ export function getLastCounts(): Record<string, number> {
   return lastCounts
 }
 
-/** Run a full two-way authoritative sync right now. */
+/** Run a two-way sync right now (incremental unless forced or overdue). */
 export async function syncAllNow(force = false): Promise<SyncResult> {
   if (syncing && !force) {
     return { status: 'ok', at: lastResult, tables: [], counts: lastCounts }
@@ -92,8 +96,15 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
       /* keep going with the authoritative pull even if push had a transient error */
     }
 
-    // Replace local tables with the complete server snapshot.
-    const { changed, counts } = await resyncAuthoritative()
+    // First run, manual sync, or every 6h: replace local tables with the
+    // complete server snapshot so all devices converge. Otherwise only pull
+    // rows changed since the last pull — a full catalogue every minute is
+    // what made phones time out and never see new products.
+    const needsFull = force || !hasConverged || Date.now() - lastFullSync > FULL_SYNC_MS
+    const { changed, counts } = needsFull
+      ? await resyncAuthoritative()
+      : await syncIncremental()
+    if (needsFull) lastFullSync = Date.now()
     lastCounts = counts
     lastResult = new Date().toISOString()
     hasConverged = true

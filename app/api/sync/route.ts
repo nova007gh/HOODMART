@@ -27,7 +27,20 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const cookieStoreId = request.headers.get('x-store-id')
-  const storeId = searchParams.get('store_id') || cookieStoreId || 'f4c6ecf8-9956-4dfd-9404-b9b81cae5c4d'
+  // Never fall back to a hardcoded store: on a different deployment (e.g. the
+  // N&G VPS) that id does not exist and every request silently returns 0 rows.
+  // Each deployment sets DEFAULT_STORE_ID to its own store.
+  const storeId =
+    searchParams.get('store_id') ||
+    cookieStoreId ||
+    process.env.DEFAULT_STORE_ID ||
+    ''
+  if (!storeId) {
+    return NextResponse.json(
+      { error: 'store_id is required (set DEFAULT_STORE_ID on the server)' },
+      { status: 400 }
+    )
+  }
   const table = searchParams.get('table')
   const from = searchParams.get('from')
   const to = searchParams.get('to')

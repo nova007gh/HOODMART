@@ -8,6 +8,7 @@
  */
 
 import { getStoreId } from '@/lib/auth'
+import { apiUrl } from '@/lib/base-path'
 
 const SYNC_KEY = 'hoodmart_last_full_sync'
 const REFRESH_AFTER_MS = 10_000 // 10 seconds — refresh if older than this
@@ -108,7 +109,7 @@ function buildUrl(table?: string, opts?: PullOptions): string {
     if (opts.to) params.set('to', opts.to)
   }
   const qs = params.toString()
-  return qs ? `/api/sync?${qs}` : '/api/sync'
+  return apiUrl(qs ? `/api/sync?${qs}` : '/api/sync')
 }
 
 /**
@@ -250,7 +251,7 @@ export async function resyncAuthoritative(): Promise<{ changed: string[]; counts
   try {
     const params = new URLSearchParams({ all: '1' })
     if (storeId) params.set('store_id', storeId)
-    const res = await fetch(`/api/sync?${params.toString()}`)
+    const res = await fetch(apiUrl(`/api/sync?${params.toString()}`))
     if (!res.ok) return { changed: [], counts: {} }
     const json = await res.json()
     if (!json?.data) return { changed: [], counts: {} }
@@ -327,7 +328,11 @@ function writeLS(key: string, value: any) {
   if (typeof window === 'undefined') return
   try {
     localStorage.setItem(key, JSON.stringify(value))
-  } catch { /* quota — ignore */ }
+  } catch (e) {
+    // A quota failure used to be silent, which made devices look "stuck" on
+    // old data. Log it so the cause is visible in the console.
+    console.warn(`[sync] Could not save "${key}" to localStorage (quota?):`, e)
+  }
 }
 
 /**
@@ -416,4 +421,30 @@ export async function pullTable(table: string, opts?: PullOptions): Promise<any[
   } catch {
     return null
   }
+}
+
+/**
+ * Lightweight background sync: pulls only rows changed since the last pull
+ * (per table) instead of downloading the entire catalogue every 15 seconds.
+ * `pullTable` already falls back to a full pull when a device has no local
+ * copy, so this is safe as the steady-state loop.
+ */
+export async function syncIncremental(): Promise<{ changed: string[]; counts: Record<string, number> }> {
+  if (typeof window === 'undefined') return { changed: [], counts: {} }
+  if (!getStoreId()) return { changed: [], counts: {} }
+
+  const changed: string[] = []
+  const counts: Record<string, number> = {}
+
+  for (const [table, key] of Object.entries(TABLE_KEYS)) {
+    const before = readLS<any[]>(key, [])
+    const after = await pullTable(table)
+    if (!after) continue
+    counts[table] = after.length
+    if (after.length !== before.length || tableSignature(after) !== tableSignature(before)) {
+      changed.push(table)
+    }
+  }
+
+  return { changed, counts }
 }
