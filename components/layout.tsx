@@ -249,7 +249,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         </div>
         <footer className="mt-auto px-4 py-3 border-t border-zinc-800 text-xs text-zinc-500 text-center space-y-1">
           <p>© EMDPOS Retail OS 2026, All rights reserved.</p>
-          <p>hoodmart@gmail.com</p>
+          {session?.user?.email && <p>{session.user.email}</p>}
         </footer>
       </main>
       <MobileBottomNav assistantOpen={assistantOpen} onOpenAssistant={() => setAssistantOpen(open => !open)} />
