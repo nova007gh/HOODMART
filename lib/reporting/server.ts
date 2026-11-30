@@ -43,6 +43,12 @@ export async function readSales(db: ReportingDB, storeId: string, start: string,
   }
 }
 
+export async function getStoreName(db: ReportingDB, storeId: string): Promise<string> {
+  const { data, error } = await db.from('stores').select('name').eq('id', storeId).single()
+  if (error) return ''
+  return data?.name || ''
+}
+
 export function reportFailure(error: unknown) {
   return Response.json({ error: error instanceof ReportError ? error.message : 'Reporting is unavailable. Check setup and try again.' }, { status: error instanceof ReportError ? error.status : 503 })
 }

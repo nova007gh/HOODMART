@@ -5,6 +5,7 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import * as sync from '@/lib/sync'
+import { startBackgroundSync } from '@/lib/live-sync'
 import { getTheme, applyTheme } from '@/lib/theme'
 import { watchAppUpdates } from '@/lib/pwa-updates'
 
@@ -24,6 +25,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     applyTheme(getTheme())
+  }, [])
+
+  // Keep data identical across all devices (phones, tablets, computers).
+  // Polls for remote changes and broadcasts refresh events to open pages.
+  useEffect(() => {
+    return startBackgroundSync()
   }, [])
 
   useEffect(() => {

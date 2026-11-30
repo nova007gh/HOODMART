@@ -7,6 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { store, Product, money } from '@/lib/store'
 import { pullTable } from '@/lib/fresh-data'
+import { onDataChanged } from '@/lib/live-sync'
+import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
 import { optimizeImage, formatBytes } from '@/lib/image'
 import { Search, Package, Plus, X, Camera, Calendar, AlertTriangle, Edit2, Trash2, Save, Image as ImageIcon, Loader2 } from 'lucide-react'
@@ -85,7 +87,16 @@ export default function ProductsPage() {
     if (all.length === 0 && products.length > 0) return
     setProducts([...all])
   }
-  useEffect(() => { reload(); pullTable('products').then(reload) }, [])
+  useEffect(() => {
+    reload()
+    recoverStoreId().then(() => {
+      pullTable('products').then(reload)
+    }).catch(() => reload())
+  }, [])
+  // Cross-device: refresh when another device adds/edits products.
+  useEffect(() => onDataChanged((tables) => {
+    if (!tables.length || tables.includes('products')) reload()
+  }), [])
 
   useEffect(() => {
     const expiring = products.filter((p) => { const d = daysUntil(p.expiryDate); return d >= 0 && d <= 3 })

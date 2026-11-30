@@ -57,7 +57,7 @@ export function POSAIAssistant() {
         onClick={() => setOpen(true)}
         className="no-print fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 lg:bottom-6 lg:right-6 z-40 group flex items-center gap-2 pl-3 pr-4 py-2 gold-gradient rounded-full shadow-lg hover:shadow-yellow-500/30 transition-all hover:scale-105 active:scale-95"
       >
-        <Brain className="h-4 w-4 text-black" />
+        <Brain className="h-6 w-6 text-black" />
         <span className="text-xs font-bold text-black whitespace-nowrap">Sales AI</span>
       </button>
     )

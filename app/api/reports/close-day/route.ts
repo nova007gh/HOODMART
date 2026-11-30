@@ -1,5 +1,5 @@
 import { ghanaDay, summarizeSales, reportSMS } from '@/lib/reporting/summary'
-import { reportingContext, readSales, reportFailure, ReportError } from '@/lib/reporting/server'
+import { reportingContext, readSales, reportFailure, ReportError, getStoreName } from '@/lib/reporting/server'
 import { queueSMS } from '@/lib/reporting/sms'
 
 export const dynamic = 'force-dynamic'
@@ -38,7 +38,8 @@ export async function POST(request: Request) {
       else closed = data
     }
     if (!closed) throw new ReportError('Could not verify shift close.', 503)
-    const sms = await queueSMS(ctx.db, ctx.storeId, `daily:${ctx.userId}:${day.date}`, 'daily', reportSMS('daily', day.date, closed.summary, closed.cashier_name))
+    const storeName = await getStoreName(ctx.db, ctx.storeId)
+    const sms = await queueSMS(ctx.db, ctx.storeId, `daily:${ctx.userId}:${day.date}`, 'daily', reportSMS('daily', day.date, closed.summary, closed.cashier_name, storeName))
     return Response.json({ date: day.date, report: closed.summary, cutoff: closed.cutoff_at, closed: true, sms })
   } catch (error) { return reportFailure(error) }
 }
