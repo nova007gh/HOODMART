@@ -1,5 +1,6 @@
-import { supabase, isSupabaseConfigured } from '@/lib/supabase/client'
-import { getStoreId } from '@/lib/auth'
+import { isSupabaseConfigured } from '@/lib/supabase/client'
+import { getStoreId, recoverStoreId } from '@/lib/auth'
+import { apiUrl } from '@/lib/base-path'
 
 import type { SubscriptionInfo, SubscriptionStatus } from '@/lib/subscription-status'
 export type { SubscriptionInfo, SubscriptionStatus } from '@/lib/subscription-status'
@@ -13,15 +14,30 @@ function daysUntil(dateStr: string | null): number | null {
   return Math.ceil(diffMs / (1000 * 60 * 60 * 24))
 }
 
+function unverified(): SubscriptionInfo {
+  return {
+    status: 'trialing',
+    plan: 'free',
+    trialEndsAt: null,
+    currentPeriodEnd: null,
+    isAllowed: true,
+    daysRemaining: null,
+    loadError: true,
+  }
+}
+
 /**
  * Resolves the current subscription state for the logged-in store.
  *
+ * Reads through the server-side /api/subscription endpoint (service role)
+ * instead of the browser Supabase client, so it does not depend on RLS or on
+ * the auth session being restored before the banner mounts.
+ *
  * In localStorage-only mode (Supabase not configured), there is no backend
- * to enforce billing against, so access is always allowed. Real subscription
- * enforcement requires Supabase.
+ * to enforce billing against, so access is always allowed.
  */
 export async function getSubscriptionInfo(): Promise<SubscriptionInfo> {
-  if (!isSupabaseConfigured() || !supabase) {
+  if (!isSupabaseConfigured()) {
     return {
       status: 'active',
       plan: 'free',
@@ -32,44 +48,22 @@ export async function getSubscriptionInfo(): Promise<SubscriptionInfo> {
     }
   }
 
-  const storeId = getStoreId()
-  if (!storeId) {
-    return {
-      status: 'trialing',
-      plan: 'free',
-      trialEndsAt: null,
-      currentPeriodEnd: null,
-      isAllowed: true,
-      daysRemaining: null,
-      loadError: true,
-    }
-  }
+  // A device can briefly have a session without a store id (older sessions, or
+  // a recovery still in flight). Resolve it once instead of failing the banner,
+  // and let the server fall back to DEFAULT_STORE_ID if it is still missing.
+  const storeId = getStoreId() || (await recoverStoreId())
 
   try {
-    const { data, error } = await supabase
-      .from('stores')
-      .select('plan, subscription_status, trial_ends_at, current_period_end')
-      .eq('id', storeId)
-      .single()
+    const query = storeId ? `?store_id=${encodeURIComponent(storeId)}` : ''
+    const res = await fetch(apiUrl(`/api/subscription${query}`), { cache: 'no-store' })
+    if (!res.ok) return unverified()
 
-    if (error || !data) {
-      // Fail open rather than locking a store out due to a transient read error.
-      // Suppress console noise from missing subscription columns or RLS issues.
-      if (error) console.debug('[subscription] query skipped:', error.message)
-      return {
-        status: 'trialing',
-        plan: 'free',
-        trialEndsAt: null,
-        currentPeriodEnd: null,
-        isAllowed: true,
-        daysRemaining: null,
-        loadError: true,
-      }
-    }
+    const data = await res.json()
+    if (!data || typeof data !== 'object') return unverified()
 
     const status = (data.subscription_status || 'trialing') as SubscriptionStatus
-    const trialEndsAt = data.trial_ends_at as string | null
-    const currentPeriodEnd = data.current_period_end as string | null
+    const trialEndsAt = (data.trial_ends_at as string | null) ?? null
+    const currentPeriodEnd = (data.current_period_end as string | null) ?? null
 
     let isAllowed = false
     let daysRemaining: number | null = null
@@ -93,14 +87,6 @@ export async function getSubscriptionInfo(): Promise<SubscriptionInfo> {
       daysRemaining,
     }
   } catch {
-    return {
-      status: 'trialing',
-      plan: 'free',
-      trialEndsAt: null,
-      currentPeriodEnd: null,
-      isAllowed: true,
-      daysRemaining: null,
-      loadError: true,
-    }
+    return unverified()
   }
 }

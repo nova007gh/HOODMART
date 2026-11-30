@@ -10,7 +10,14 @@ import { pullTable } from '@/lib/fresh-data'
 import { onDataChanged } from '@/lib/live-sync'
 import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
-import { Package, Search, Plus, Minus, AlertTriangle, Calendar, Image as ImageIcon, Trash2, Archive, TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Package, Plus, Minus, AlertTriangle, Calendar, Image as ImageIcon, Trash2, Archive, TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ProductFilterBar } from '@/components/product-filters'
+import {
+  applyProductFilters,
+  EMPTY_PRODUCT_FILTERS,
+  ProductFilters,
+  uniqueValues,
+} from '@/lib/product-filters'
 import toast from 'react-hot-toast'
 import Link from 'next/link'
 
@@ -34,7 +41,7 @@ function statusOf(p: Product) {
 
 export default function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([])
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<ProductFilters>(EMPTY_PRODUCT_FILTERS)
   const [editing, setEditing] = useState<Product | null>(null)
   const [adjust, setAdjust] = useState<{ id: string; amount: string } | null>(null)
   const [page, setPage] = useState(1)
@@ -63,21 +70,15 @@ export default function InventoryPage() {
     if (!tables.length || tables.includes('products')) reload()
   }), [])
 
-  const filtered = useMemo(() => {
-    const term = search.toLowerCase()
-    return products.filter((p) =>
-      String(p.name || '').toLowerCase().includes(term) ||
-      String(p.barcode || '').toLowerCase().includes(term) ||
-      String(p.category || '').toLowerCase().includes(term) ||
-      String(p.supplier || '').toLowerCase().includes(term)
-    )
-  }, [products, search])
+  const filtered = useMemo(() => applyProductFilters(products, filters), [products, filters])
+  const categories = useMemo(() => uniqueValues(products, 'category'), [products])
+  const suppliers = useMemo(() => uniqueValues(products, 'supplier'), [products])
 
   // Pagination
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
   const safePage = Math.min(page, Math.max(1, totalPages))
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-  useEffect(() => { setPage(1) }, [search])
+  useEffect(() => { setPage(1) }, [filters])
 
   const lowStock = products.filter((p) => (p.stock ?? 0) < (p.minStock ?? 0))
   const expiring = products.filter((p) => { const d = daysUntil(p.expiryDate); return d !== Infinity && d >= 0 && d <= 7 })
@@ -155,10 +156,15 @@ export default function InventoryPage() {
 
         <Card className="glass-card mb-6">
           <CardContent className="p-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-500" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search inventory..." className="w-full pl-10 bg-zinc-950 border border-zinc-800 text-white rounded-lg p-2 text-sm" />
-            </div>
+            <ProductFilterBar
+              value={filters}
+              onChange={setFilters}
+              categories={categories}
+              suppliers={suppliers}
+              resultCount={filtered.length}
+              totalCount={products.length}
+              searchPlaceholder="Search inventory by name, barcode, category or supplier..."
+            />
           </CardContent>
         </Card>
 

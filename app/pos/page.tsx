@@ -11,6 +11,7 @@ import { store, Product, Discount, CartItem, computeTotals, money, Sale, Branch,
 import { getSession, hasPermission, PERMISSIONS, recoverStoreId } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
 import { onDataChanged } from '@/lib/live-sync'
+import { uniqueValues } from '@/lib/product-filters'
 import { notifications, emailAdmin } from '@/lib/notifications'
 import { Search, ShoppingCart, Plus, Minus, Trash2, CreditCard, Printer, X, Banknote, AlertTriangle, Image as ImageIcon, Calendar, Archive, FolderOpen, Building2, Mail, CheckCircle, Package, User, UserPlus, Users } from 'lucide-react'
 import { POSAIAssistant } from '@/components/pos-ai-assistant'
@@ -25,6 +26,8 @@ export default function POSPage() {
   const [discounts, setDiscounts] = useState<Discount[]>([])
   const [cart, setCart] = useState<CartItem[]>([])
   const [search, setSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [inStockOnly, setInStockOnly] = useState(false)
   const [discountId, setDiscountId] = useState('')
   const [showCart, setShowCart] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
@@ -103,10 +106,19 @@ export default function POSPage() {
     if (active && !branchId) setBranchId(active.id)
   }, [branches])
 
+  const categories = useMemo(() => uniqueValues(products, 'category'), [products])
+
   const filtered = useMemo(() => {
     const term = search.toLowerCase()
-    return products.filter((p) => String(p.name || '').toLowerCase().includes(term) || String(p.barcode || '').toLowerCase().includes(term))
-  }, [products, search])
+    return products.filter((p) => {
+      if (categoryFilter !== 'all' && String(p.category ?? '') !== categoryFilter) return false
+      if (inStockOnly && Number(p.stock ?? 0) <= 0) return false
+      return (
+        String(p.name || '').toLowerCase().includes(term) ||
+        String(p.barcode || '').toLowerCase().includes(term)
+      )
+    })
+  }, [products, search, categoryFilter, inStockOnly])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -115,7 +127,7 @@ export default function POSPage() {
     return filtered.slice(start, start + pageSize)
   }, [filtered, currentPage, pageSize])
 
-  useEffect(() => { setPage(1) }, [search])
+  useEffect(() => { setPage(1) }, [search, categoryFilter, inStockOnly])
 
   const addToCart = (product: Product) => {
     // Get current stock from the live products list
@@ -426,7 +438,7 @@ export default function POSPage() {
                   </div>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-4 pb-28 lg:pb-4">
                 {showAdd && canManageProducts && (
                   <form onSubmit={saveNewProduct} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <input value={newProduct.name} onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })} placeholder="Name" required className="bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm" />
@@ -435,9 +447,31 @@ export default function POSPage() {
                     <Button type="submit" className="gold-gradient text-black">Save</Button>
                   </form>
                 )}
-                <div className="relative">
-                  <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-500" />
-                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search or scan barcode..." className="w-full pl-10 bg-zinc-950 border border-zinc-800 text-white rounded-lg p-2 text-sm" autoFocus />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_auto_auto]">
+                  <div className="relative col-span-2 sm:col-span-1">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                    <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search or scan barcode..." className="w-full pl-10 bg-zinc-950 border border-zinc-800 text-white rounded-lg p-2 text-sm" autoFocus />
+                  </div>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    aria-label="Filter by category"
+                    className="w-full min-w-0 bg-zinc-950 border border-zinc-800 text-white rounded-lg px-3 py-2 text-sm"
+                  >
+                    <option value="all">All categories</option>
+                    {categories.map((category) => (
+                      <option key={category} value={category}>{category}</option>
+                    ))}
+                  </select>
+                  <label className="flex items-center justify-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={inStockOnly}
+                      onChange={(e) => setInStockOnly(e.target.checked)}
+                      className="h-4 w-4 accent-yellow-500"
+                    />
+                    In stock
+                  </label>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3">
                   {paginated.map((p) => {

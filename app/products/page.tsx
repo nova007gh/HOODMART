@@ -11,8 +11,15 @@ import { onDataChanged } from '@/lib/live-sync'
 import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
 import { optimizeImage, formatBytes } from '@/lib/image'
-import { Search, Package, Plus, X, Camera, Calendar, AlertTriangle, Edit2, Trash2, Save, Image as ImageIcon, Loader2 } from 'lucide-react'
+import { Package, Plus, X, Camera, Calendar, AlertTriangle, Edit2, Trash2, Save, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { Pagination } from '@/components/pagination'
+import { ProductFilterBar } from '@/components/product-filters'
+import {
+  applyProductFilters,
+  EMPTY_PRODUCT_FILTERS,
+  ProductFilters,
+  uniqueValues,
+} from '@/lib/product-filters'
 import toast from 'react-hot-toast'
 
 type ProductForm = {
@@ -71,7 +78,7 @@ function expiryStatus(p: Product) {
 export default function ProductsPage() {
   useEffect(() => {}, [])
   const [products, setProducts] = useState<Product[]>([])
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<ProductFilters>(EMPTY_PRODUCT_FILTERS)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [form, setForm] = useState<ProductForm>(emptyForm)
@@ -105,15 +112,9 @@ export default function ProductsPage() {
     }
   }, [products])
 
-  const filtered = useMemo(() => {
-    const term = search.toLowerCase()
-    return products.filter((p) =>
-      String(p.name || '').toLowerCase().includes(term) ||
-      String(p.barcode || '').toLowerCase().includes(term) ||
-      String(p.category || '').toLowerCase().includes(term) ||
-      String(p.supplier || '').toLowerCase().includes(term)
-    )
-  }, [products, search])
+  const filtered = useMemo(() => applyProductFilters(products, filters), [products, filters])
+  const categories = useMemo(() => uniqueValues(products, 'category'), [products])
+  const suppliers = useMemo(() => uniqueValues(products, 'supplier'), [products])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -122,7 +123,7 @@ export default function ProductsPage() {
     return filtered.slice(start, start + pageSize)
   }, [filtered, currentPage, pageSize])
 
-  useEffect(() => { setPage(1) }, [search])
+  useEffect(() => { setPage(1) }, [filters])
 
   const lowStock = (p: Product) => (p.stock ?? 0) < (p.minStock ?? 0)
 
@@ -238,15 +239,14 @@ export default function ProductsPage() {
 
         <Card className="glass-card mb-6">
           <CardContent className="p-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-500" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, barcode, category or supplier..."
-                className="w-full pl-10 bg-zinc-950 border border-zinc-800 text-white rounded-lg p-2 text-sm"
-              />
-            </div>
+            <ProductFilterBar
+              value={filters}
+              onChange={setFilters}
+              categories={categories}
+              suppliers={suppliers}
+              resultCount={filtered.length}
+              totalCount={products.length}
+            />
           </CardContent>
         </Card>
 
