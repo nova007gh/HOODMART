@@ -37,9 +37,9 @@ export function KofiAIDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section role="dialog" aria-modal="false" aria-labelledby="kofi-dialog-title" className="no-print fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-3 z-50 flex max-h-[min(65dvh,520px)] w-[calc(100vw-1.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-yellow-500/30 bg-zinc-950/65 shadow-2xl backdrop-blur-sm lg:bottom-24 lg:right-6">
+    <section role="dialog" aria-modal="false" aria-labelledby="kofi-dialog-title" className="no-print fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-3 z-50 flex max-h-[min(55dvh,440px)] w-[calc(100vw-1.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-yellow-500/30 bg-zinc-950/65 shadow-2xl backdrop-blur-sm lg:bottom-24 lg:right-6">
       <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
-        <Bot className="h-8 w-8 text-yellow-400" />
+        <Bot className="h-5 w-5 text-yellow-400" />
         <h2 id="kofi-dialog-title" className="flex-1 text-sm font-semibold text-yellow-400">Kofi AI</h2>
         <Link href="/dashboard/assistant" onClick={onClose} aria-label="Open full assistant" className="rounded p-2 text-zinc-300 hover:text-white"><Maximize2 className="h-4 w-4" /></Link>
         <button type="button" onClick={onClose} aria-label="Close Kofi AI" className="rounded p-2 text-zinc-300 hover:text-white"><X className="h-4 w-4" /></button>

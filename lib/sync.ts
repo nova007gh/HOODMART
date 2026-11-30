@@ -1,5 +1,4 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client'
-import { apiUrl } from '@/lib/base-path'
 import { getStoreId } from '@/lib/auth'
 
 const KEYS = {
@@ -83,7 +82,7 @@ async function runRemote(table: string, payload: any, op: SyncOp) {
   // Use the server-side push API (bypasses RLS) instead of the client-side
   // Supabase client which is blocked by RLS policies for writes.
   try {
-    const res = await fetch(apiUrl('/api/push'), {
+    const res = await fetch('/api/push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ table, payload: stamp(payload), op }),

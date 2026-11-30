@@ -1,26 +1,26 @@
-const CACHE_NAME = 'hoodmart-v2.4.0';
+const CACHE_NAME = 'hoodmart-v2.3.0';
 const urlsToCache = [
-  '/pos/',
-  '/pos/login',
-  '/pos/dashboard',
-  '/pos/pos',
-  '/pos/inventory',
-  '/pos/products',
-  '/pos/customers',
-  '/pos/branches',
-  '/pos/manifest.json',
-  '/pos/icons/icon.svg'
+  '/',
+  '/login',
+  '/dashboard',
+  '/pos',
+  '/inventory',
+  '/products',
+  '/customers',
+  '/branches',
+  '/manifest.json',
+  '/icons/icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => {
-        console.log('EMDPOS cache opened');
+        console.log('HOODMART cache opened');
         return cache.addAll(urlsToCache.map(url => new Request(url, { mode: 'no-cors' })));
       })
       .catch((err) => {
-        console.warn('EMDPOS cache prefill skipped:', err);
+        console.warn('HOODMART cache prefill skipped:', err);
       })
   );
   self.skipWaiting();
@@ -104,7 +104,7 @@ self.addEventListener('sync', (event) => {
 
 self.addEventListener('push', (event) => {
   const options = {
-    body: event.data ? event.data.text() : 'New notification from EMDPOS',
+    body: event.data ? event.data.text() : 'New notification from HOODMART',
     icon: '/icons/icon.svg',
     badge: '/icons/icon.svg',
     vibrate: [100, 50, 100],
@@ -116,7 +116,7 @@ self.addEventListener('push', (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification('EMDPOS Notification', options)
+    self.registration.showNotification('HOODMART Notification', options)
   );
 });
 

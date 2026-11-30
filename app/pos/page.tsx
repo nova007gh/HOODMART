@@ -1,16 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { apiUrl } from '@/lib/base-path'
 import { AuthGuard } from '@/components/auth-guard'
 import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { store, Product, Discount, CartItem, computeTotals, money, Sale, Branch, Customer, formatDateTime } from '@/lib/store'
-import { getSession, hasPermission, PERMISSIONS, recoverStoreId } from '@/lib/auth'
+import { getSession, hasPermission, PERMISSIONS } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
-import { onDataChanged } from '@/lib/live-sync'
 import { notifications, emailAdmin } from '@/lib/notifications'
 import { Search, ShoppingCart, Plus, Minus, Trash2, CreditCard, Printer, X, Banknote, AlertTriangle, Image as ImageIcon, Calendar, Archive, FolderOpen, Building2, Mail, CheckCircle, Package, User, UserPlus, Users } from 'lucide-react'
 import { POSAIAssistant } from '@/components/pos-ai-assistant'
@@ -82,19 +80,13 @@ export default function POSPage() {
   }, [customerSearch, showCustomerPicker])
   useEffect(() => {
     reload()
-    recoverStoreId().then(() => {
-      Promise.all([pullTable('products'), pullTable('discounts'), pullTable('branches')]).then(reload)
-    }).catch(() => reload())
+    Promise.all([pullTable('products'), pullTable('discounts'), pullTable('branches')]).then(reload)
     // Refresh products every 30s so new items added by admin appear
     const interval = setInterval(() => {
       pullTable('products').then(reload)
     }, 30000)
     return () => clearInterval(interval)
   }, [])
-  // Cross-device: refresh instantly when products/discounts/branches change on another device.
-  useEffect(() => onDataChanged((tables) => {
-    if (!tables.length || tables.some((t) => ['products', 'discounts', 'branches'].includes(t))) reload()
-  }), [])
   useEffect(() => {
     setCanManageProducts(hasPermission(getSession()?.user ?? null, PERMISSIONS.MANAGE_PRODUCTS))
   }, [])
@@ -214,51 +206,15 @@ export default function POSPage() {
   }
 
   const receiptHtml = (s: Sale) => `
-    <div style="font-family:monospace;max-width:300px; border: 2px solid #e8d1f5; padding: 15px; background: linear-gradient(135deg, #fdfdff 0%, #f0e6ff 100%);">
-      {/* Store Header with Logo */}
-      <div style="text-align:center; margin-bottom: 12px;">
-        <div style="width: 60px; height: 60px; margin: 0 auto 12px; border: 3px solid #e8d1f5; border-radius: 15px; background: linear-gradient(135deg, #ffd1e8 0%, #ffc1f3 100%); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(255,185,220,0.4);">
-          <img
-            src="/logo-emdpos.png"
-            alt="N&G MINI MART"
-            style="width: 48px; height: 48px; object-contain; filter: drop-shadow(0 4px 8px rgba(255,185,220,0.6));"
-          />
-        </div>
-        <div style="font-size:20px; color:#ff6b9d; margin-bottom: 3px; font-weight: bold;">N&G MINI MART</div>
-        <div style="font-size:11px; color:#ffb3d0;">Retail OS 2.0</div>
-        <p style="font-size:9px; color:#ff6b9d;">GH₵24 464 7510</p>
-        <p style="font-size:9px; color:#ff6b9d;">Adenta, Accra - Ghana</p>
-      </div>
-      
-      <h2 style="text-align:center;margin:0; color:#ff6b9d;">✨</h2>
-      <p style="text-align:center;font-size:11px; color:#ff6b9d; margin:5px 0;">
-        ${formatDateTime(s.timestamp)}<br>
-        ${s.paymentMethod}<br>
-        Served by: ${s.userName || s.userEmail || 'N/A'}
-      </p>
-      <hr style="border:0;border-top:1px solid #ffb3d0; margin: 8px 0; border-radius: 2px;"/>
-      
-      ${s.items.map((i) => `
-        <div style="display:flex; justify-content:space-between; font-size:11px; margin: 2px 0; background:#fff0f5; padding: 2px; border-radius: 4px;">
-          <span style="flex:1;">${i.name} x${i.qty}</span>
-          <span style="color:#ff6b9d;">${money(i.price * i.qty)}</span>
-        </div>
-      `).join('')}
-      
-      <hr style="border:0;border-top:1px solid #ffb3d0; margin: 8px 0; border-radius: 2px;"/>
-      
-      <div style="font-size:11px; margin: 4px 0; color:#ff6b9d;">
-        <strong>Subtotal:</strong> ${money(s.subtotal)}
-        ${s.discount ? `<br><strong>Discount:</strong> -${money(s.discount)}` : ''}
-      </div>
-      <div style="font-size:12px; font-weight:bold; color:#ff6b9d;">
-        <strong>Total:</strong> ${money(s.total)}
-      </div>
-      
-      <div style="margin-top: 8px; text-align:center; font-size:9px; color:#ff6b9d;">
-        <strong>Thank you for shopping with us!</strong><br>
-        Visit us again at www.emdulab.com/pos
-      </div>
+    <div style="font-family:monospace;max-width:300px;">
+      <h2 style="text-align:center;margin:0;">HOODMART</h2>
+      <p style="text-align:center;font-size:12px;color:#555;">${formatDateTime(s.timestamp)}<br>${s.paymentMethod}<br>Salesperson: ${s.userName || s.userEmail || 'N/A'}</p>
+      <hr style="border:0;border-top:1px solid #000;"/>
+      ${s.items.map((i) => `<div style="display:flex;justify-content:space-between;font-size:13px;"><span>${i.name} x${i.qty}</span><span>${money(i.price * i.qty)}</span></div>`).join('')}
+      <hr style="border:0;border-top:1px solid #000;"/>
+      <div style="font-size:13px;">Subtotal: ${money(s.subtotal)}</div>
+      ${s.discount ? `<div style="font-size:13px;">Discount: -${money(s.discount)}</div>` : ''}
+      <div style="font-size:14px;font-weight:bold;">Total: ${money(s.total)}</div>
     </div>
   `
 
@@ -268,19 +224,19 @@ export default function POSPage() {
     const revenue = allSales.reduce((sum, s) => sum + s.total, 0)
     const items = allSales.reduce((sum, s) => sum + s.items.reduce((a, i) => a + i.qty, 0), 0)
     return `
-      <div style="font-family:monospace;max-width:400px; background:#fff0f5; padding: 20px; border-radius: 10; border: 2px solid #ffb3d0;">
-        <h2 style="text-align:center; color:#ff6b9d; margin-bottom: 15px;">📊 Daily Sales Report</h2>
-        <p style="font-size:13px; color:#ff6b9d;">Date: ${today}</p>
-        <p style="font-size:13px; color:#ff6b9d;">Transactions: ${allSales.length}</p>
-        <p style="font-size:13px; color:#ff6b9d;">Items Sold: ${items}</p>
-        <p style="font-size:14px; color:#ff6b9d; font-weight: bold;">Total Revenue: ${money(revenue)}</p>
+      <div style="font-family:monospace;max-width:400px;">
+        <h2 style="text-align:center;">Daily Sales Report</h2>
+        <p style="font-size:13px;">Date: ${today}</p>
+        <p style="font-size:13px;">Transactions: ${allSales.length}</p>
+        <p style="font-size:13px;">Items Sold: ${items}</p>
+        <p style="font-size:13px;">Total Revenue: ${money(revenue)}</p>
       </div>
     `
   }
 
   const handleEmails = async (s: Sale) => {
     const send = (body: any) =>
-      fetch(apiUrl('/api/email'), {
+      fetch('/api/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -289,7 +245,7 @@ export default function POSPage() {
         .catch(() => ({ ok: false, skipped: true }))
 
     if (customerEmail) {
-      send({ to: customerEmail, subject: 'Your EMDPOS Receipt', html: receiptHtml(s) }).then((data) => {
+      send({ to: customerEmail, subject: 'Your HOODMART Receipt', html: receiptHtml(s) }).then((data) => {
         if (data.ok) toast.success('Receipt emailed to customer')
         else if (data.error && data.error !== 'Email not configured') toast.error(data.error)
       })
@@ -307,7 +263,7 @@ export default function POSPage() {
       html: `
         <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;color:#18181b;">
           <div style="background:#18181b;padding:16px 20px;border-radius:8px 8px 0 0;">
-            <h2 style="margin:0;color:#facc15;font-size:18px;">EMDPOS · Sale Alert</h2>
+            <h2 style="margin:0;color:#facc15;font-size:18px;">HOODMART · Sale Alert</h2>
           </div>
           <div style="border:1px solid #e4e4e7;border-top:0;padding:20px;border-radius:0 0 8px 8px;">
             <p style="margin:0 0 12px;font-size:14px;">
@@ -811,7 +767,7 @@ export default function POSPage() {
 
                 {/* Store info */}
                 <div className="text-center border-b border-zinc-300 pb-3">
-                  <p className="font-bold text-lg">EMDPOS</p>
+                  <p className="font-bold text-lg">HOODMART</p>
                   <p className="text-xs text-zinc-500">{new Date(receipt.timestamp).toLocaleString()}</p>
                   <p className="text-xs text-zinc-500 uppercase">{receipt.paymentMethod}</p>
                   <p className="text-xs text-zinc-500">Served by: {receipt.userName || receipt.userEmail || 'Unknown'}</p>

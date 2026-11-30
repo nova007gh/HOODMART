@@ -1,4 +1,4 @@
-/** The only paid subscription offered by EMDPOS. Free is trial-only. */
+/** The only paid subscription offered by HOODMART. Free is trial-only. */
 export const PLAN_PRICE_GHS = { pro: 300 } as const
 export type PlanKey = keyof typeof PLAN_PRICE_GHS
 

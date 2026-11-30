@@ -7,9 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { store, Product, Sale, money, formatDate } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
-import { hasPermission, recoverStoreId } from '@/lib/auth'
+import { hasPermission } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
-import { onDataChanged } from '@/lib/live-sync'
 import {
   ShoppingCart, Package, TrendingUp, DollarSign, BarChart3,
   AlertTriangle, Calendar, ArrowUpRight, ArrowDownRight,
@@ -129,7 +128,6 @@ export default function DashboardPage() {
   // what lets the admin see cashier sales made on other devices.
   const pollRemote = async () => {
     try {
-      await recoverStoreId()
       await Promise.all([pullTable('sales'), pullTable('products')])
       reload()
       setLastSynced(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
@@ -161,18 +159,10 @@ export default function DashboardPage() {
     // Also listen for cross-tab storage changes (sales made on other tabs)
     const onStorage = () => reload()
     window.addEventListener('storage', onStorage)
-    // Cross-device: refresh instantly when changes arrive from another device.
-    const off = onDataChanged((tables) => {
-      if (!tables.length || tables.some((t) => ['sales', 'products', 'customers'].includes(t))) {
-        reload()
-        setLastSynced(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
-      }
-    })
     return () => {
       clearInterval(interval)
       clearInterval(remote)
       window.removeEventListener('storage', onStorage)
-      off()
     }
   }, [])
 
@@ -746,7 +736,7 @@ export default function DashboardPage() {
           <Card className="glass-card border-yellow-500/20">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-yellow-500">
-                <Brain className="h-5 w-5" /> EMDPOS Intelligence
+                <Brain className="h-5 w-5" /> HOODMART Intelligence
               </CardTitle>
             </CardHeader>
             <CardContent>

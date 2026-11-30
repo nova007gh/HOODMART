@@ -58,7 +58,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const { session, logout } = useAuth()
-  const [storeName, setStoreName] = useState('EMDPOS')
+  const [storeName, setStoreName] = useState('HOODMART')
   const [isOnline, setIsOnline] = useState(true)
   const [pendingCount, setPendingCount] = useState(0)
 
@@ -93,9 +93,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       try { localStorage.setItem('hoodmart_store_name', name) } catch {}
     } else {
       try {
-        setStoreName(localStorage.getItem('hoodmart_store_name') || 'EMDPOS')
+        setStoreName(localStorage.getItem('hoodmart_store_name') || 'HOODMART')
       } catch {
-        setStoreName('EMDPOS')
+        setStoreName('HOODMART')
       }
     }
   }, [session])
@@ -121,18 +121,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="flex h-16 items-center justify-between px-6 border-b border-yellow-500/20 shrink-0 bg-gradient-to-b from-pink-500/10 to-purple-500/10">
+        <div className="flex h-16 items-center justify-between px-6 border-b border-yellow-500/20 shrink-0 bg-gradient-to-b from-yellow-500/5 to-transparent">
           <div className="flex items-center gap-3">
-            {/* Store Logo - bold and bright with girlish polish */}
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-pink-400/50 bg-pink-500/10 shadow-[0_0_15px_rgba(255,185,220,0.4)]">
-              <img
-                src="/logo-emdpos.png"
-                alt="N&G MINI MART"
-                className="h-10 w-10 object-contain"
-                style={{ width: '36px', height: '36px' }}
-              />
+            <div className="flex h-9 w-9 items-center justify-center gold-gradient rounded-lg shadow-[0_0_15px_rgba(250,204,21,0.3)]">
+              <Store className="h-5 w-5 text-black" />
             </div>
-            <span className="text-lg font-semibold purple-600 tracking-wide">{storeName}</span>
+            <span className="text-lg font-semibold gold-text tracking-wide">{storeName}</span>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-zinc-400 hover:text-white">
             ×
@@ -247,7 +241,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           <SubscriptionGuard>{children}</SubscriptionGuard>
         </div>
         <footer className="mt-auto px-4 py-3 border-t border-zinc-800 text-xs text-zinc-500 text-center space-y-1">
-          <p>© EMDPOS Retail OS 2026, All rights reserved.</p>
+          <p>© HOODMART Retail OS 2026, All rights reserved.</p>
           <p>hoodmart@gmail.com</p>
         </footer>
       </main>

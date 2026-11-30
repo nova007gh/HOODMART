@@ -1,8 +1,5 @@
 /** @type {import('next').NextConfig} */
-const basePath = process.env.EMDPOS_BASE_PATH || '/pos';
-
 const nextConfig = {
-  basePath,
   images: {
     remotePatterns: [
       {
@@ -19,7 +16,6 @@ const nextConfig = {
   },
   env: {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:8080',
-    NEXT_PUBLIC_BASE_PATH: basePath,
   },
   webpack: (config) => {
     config.resolve.fallback = {
@@ -29,19 +25,6 @@ const nextConfig = {
       tls: false,
     };
     return config;
-  },
-  async redirects() {
-    // The app is served under basePath. Send bare domain visitors to it
-    // instead of showing a 404 at the root.
-    if (!basePath) return [];
-    return [
-      {
-        source: '/',
-        destination: basePath,
-        basePath: false,
-        permanent: false,
-      },
-    ];
   },
   async headers() {
     return [

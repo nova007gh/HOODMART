@@ -25,7 +25,7 @@ export function getSubscriptionNotice(info: SubscriptionInfo, now = Date.now()):
 
   if (info.status === 'past_due' || info.status === 'expired' || info.status === 'canceled') {
     const status = info.status === 'past_due' ? 'past due' : info.status
-    return { tone: 'danger', message: `Your subscription is ${status}. Review your billing and renew to continue using EMDPOS.`, action: 'View Billing' }
+    return { tone: 'danger', message: `Your subscription is ${status}. Review your billing and renew to continue using HOODMART.`, action: 'View Billing' }
   }
 
   const trial = info.status === 'trialing'

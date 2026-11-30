@@ -8,8 +8,6 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { store, Customer, Sale, money } from '@/lib/store'
 import { pullTable } from '@/lib/fresh-data'
-import { onDataChanged } from '@/lib/live-sync'
-import { recoverStoreId } from '@/lib/auth'
 import { notifications } from '@/lib/notifications'
 import { Users, Plus, Search, Phone, Mail, MapPin, Building2, Trash2, ShoppingBag, ChevronDown, ChevronUp, Package } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -28,14 +26,8 @@ export default function CustomersPage() {
   useEffect(() => {
     reload()
     const from = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-    recoverStoreId().then(() => {
-      Promise.all([pullTable('customers'), pullTable('sales', { from, limit: 1000 })]).then(reload)
-    }).catch(() => reload())
+    Promise.all([pullTable('customers'), pullTable('sales', { from, limit: 1000 })]).then(reload)
   }, [])
-  // Cross-device: refresh when customers or sales change on another device.
-  useEffect(() => onDataChanged((tables) => {
-    if (!tables.length || tables.some((t) => ['customers', 'sales'].includes(t))) reload()
-  }), [])
 
   // Calculate real purchase stats from sales data
   const customerStats = useMemo(() => {

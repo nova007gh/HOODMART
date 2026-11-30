@@ -5,7 +5,6 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import * as sync from '@/lib/sync'
-import { startBackgroundSync } from '@/lib/live-sync'
 import { getTheme, applyTheme } from '@/lib/theme'
 import { watchAppUpdates } from '@/lib/pwa-updates'
 
@@ -27,17 +26,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     applyTheme(getTheme())
   }, [])
 
-  // Keep data identical across all devices (phones, tablets, computers).
-  // Polls for remote changes and broadcasts refresh events to open pages.
-  useEffect(() => {
-    return startBackgroundSync()
-  }, [])
-
   useEffect(() => {
     return watchAppUpdates(() => {
       toast((t) => (
         <div className="space-y-2 text-sm">
-          <p>A EMDPOS update is ready. Finish your current work, then update the app.</p>
+          <p>A HOODMART update is ready. Finish your current work, then update the app.</p>
           <div className="flex gap-3">
             <button className="font-semibold underline" onClick={() => {
               if (navigator.onLine) window.location.reload()

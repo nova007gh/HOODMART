@@ -1,5 +1,4 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client'
-import { apiUrl } from '@/lib/base-path'
 
 export interface User {
   email: string
@@ -146,7 +145,7 @@ export async function createUser(email: string, password: string, name: string, 
         console.error('createUser: No storeId in session')
         return false
       }
-      const res = await fetch(apiUrl('/api/create-employee'), {
+      const res = await fetch('/api/create-employee', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalized, password, name, role, permissions, storeId }),
@@ -260,7 +259,7 @@ export async function login(email: string, password: string): Promise<Session | 
         user: { email: normalized, name, role, permissions, storeId, avatar, phone },
         loggedInAt: Date.now(),
         storeId,
-        storeName: storeName || data.user.user_metadata?.store_name || 'EMDPOS',
+        storeName: storeName || data.user.user_metadata?.store_name || 'HOODMART',
       }
       try {
         if (typeof window !== 'undefined') localStorage.setItem(SESSION_KEY, JSON.stringify(session))
@@ -427,55 +426,4 @@ export function setStoreId(storeId: string): void {
       if (typeof window !== 'undefined') localStorage.setItem(SESSION_KEY, JSON.stringify(session))
     } catch {}
   }
-}
-
-/**
- * Repair a session that has a store name but a missing/stale store_id. Older
- * sessions can lack storeId, which makes sync fall back to a stale default
- * store and show 0 products. Resolve the correct store from the signed-in
- * email and persist it. Returns the store id (or undefined if unrecoverable).
- */
-// Cache the resolved store id per email for the lifetime of the page so we
-// only hit the resolve endpoint once even though sync runs every 15s.
-const resolvedStoreCache: Record<string, { storeId: string; storeName?: string }> = {}
-
-export async function recoverStoreId(): Promise<string | undefined> {
-  const session = getSession()
-  if (!session) return undefined
-
-  const current = session.storeId || session.user?.storeId
-  const email = session.user?.email
-  if (!email || !isSupabaseConfigured()) return current
-
-  let resolved = resolvedStoreCache[email]
-  if (!resolved) {
-    try {
-      const res = await fetch(apiUrl(`/api/store/resolve?email=${encodeURIComponent(email)}`))
-      if (res.ok) {
-        const data = await res.json()
-        if (data?.storeId) {
-          resolved = { storeId: data.storeId, storeName: data.storeName }
-          resolvedStoreCache[email] = resolved
-        }
-      }
-    } catch {}
-  }
-
-  // Always correct a stale/wrong store id — not just when it is missing.
-  // A device can hold an old store id with the right store name, which would
-  // otherwise make every sync query the wrong store and show 0 products.
-  if (resolved?.storeId && resolved.storeId !== current) {
-    setStoreId(resolved.storeId)
-    const s = getSession()
-    if (s) {
-      if (resolved.storeName) {
-        s.storeName = resolved.storeName
-        s.user.storeId = resolved.storeId
-      }
-      try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)) } catch {}
-    }
-    return resolved.storeId
-  }
-
-  return resolved?.storeId || current
 }

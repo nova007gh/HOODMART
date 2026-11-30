@@ -7,8 +7,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { store, Product, money } from '@/lib/store'
 import { pullTable } from '@/lib/fresh-data'
-import { onDataChanged } from '@/lib/live-sync'
-import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
 import { Package, Search, Plus, Minus, AlertTriangle, Calendar, Image as ImageIcon, Trash2, Archive, TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -49,19 +47,11 @@ export default function InventoryPage() {
   useEffect(() => {
     reload()
     setLoading(true)
-    // Ensure this device is synced to the correct store before fetching data.
-    // Fixes devices showing 0 products due to a stale/wrong store ID in session.
-    recoverStoreId().then(() => {
-      pullTable('products').then(() => {
-        reload()
-        setLoading(false)
-      }).catch(() => setLoading(false))
+    pullTable('products').then(() => {
+      reload()
+      setLoading(false)
     }).catch(() => setLoading(false))
   }, [])
-  // Cross-device: refresh inventory when another device changes products.
-  useEffect(() => onDataChanged((tables) => {
-    if (!tables.length || tables.includes('products')) reload()
-  }), [])
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase()

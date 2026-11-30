@@ -1,6 +1,4 @@
 /** Check installed apps for fresh code without interrupting an in-progress sale. */
-import { BASE_PATH } from './base-path'
-
 export function watchAppUpdates(onUpdate: () => void): () => void {
   if (!('serviceWorker' in navigator)) return () => {}
 
@@ -31,7 +29,7 @@ export function watchAppUpdates(onUpdate: () => void): () => void {
   }
 
   workers.addEventListener('controllerchange', controllerChanged)
-  workers.register(`${BASE_PATH}/sw.js`, { updateViaCache: 'none' }).then((next) => {
+  workers.register('/sw.js', { updateViaCache: 'none' }).then((next) => {
     if (!stopped) registration = next
   }).catch((error) => {
     console.warn('Service worker registration failed:', error)

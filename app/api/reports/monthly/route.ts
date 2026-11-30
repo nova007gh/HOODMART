@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { reportingDB, readSales, reportFailure, ReportError, getStoreName } from '@/lib/reporting/server'
+import { reportingDB, readSales, reportFailure, ReportError } from '@/lib/reporting/server'
 import { previousMonth, summarizeSales, reportSMS } from '@/lib/reporting/summary'
 import { queueSMS, deliverSMS } from '@/lib/reporting/sms'
 
@@ -27,8 +27,7 @@ export async function GET(request: Request) {
           if (jobError) throw new ReportError('Could not verify monthly deduplication.', 503)
           if (job) continue
           const report = summarizeSales(await readSales(db, setting.store_id, period.start, period.end, undefined, true))
-          const storeName = await getStoreName(db, setting.store_id)
-          await queueSMS(db, setting.store_id, `monthly:${period.period}`, 'monthly', reportSMS('monthly', period.period, report, '', storeName), false)
+          await queueSMS(db, setting.store_id, `monthly:${period.period}`, 'monthly', reportSMS('monthly', period.period, report), false)
           reports++
         }
         if (!settings || settings.length < 100) break
