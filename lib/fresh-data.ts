@@ -242,7 +242,7 @@ function pendingIdsByTable(): Record<string, Set<string>> {
  * devices show identical data. Preserves rows that are still pending sync.
  * Returns the list of tables whose contents changed.
  */
-export async function resyncAuthoritative(): Promise<{ ok: boolean; changed: string[]; counts: Record<string, number> }> {
+async function doResyncAuthoritative(): Promise<{ ok: boolean; changed: string[]; counts: Record<string, number> }> {
   if (typeof window === 'undefined') return { ok: false, changed: [], counts: {} }
   const storeId = getStoreId()
   // Never replace local data without a valid store context — doing so would
@@ -287,6 +287,12 @@ export async function resyncAuthoritative(): Promise<{ ok: boolean; changed: str
       const before = readLS<any[]>(key, [])
       const sig = tableSignature(finalRows)
       counts[table] = finalRows.length
+      // Record the snapshot time so follow-up page pulls are incremental and
+      // do not re-download the whole table.
+      const now = Date.now()
+      writeLS(LAST_PULL_PREFIX + table, now)
+      writeLS(LAST_FULL_PREFIX + table, now)
+      if (json.syncedAt) writeLS(LAST_SYNC_PREFIX + table, json.syncedAt)
       if (lastPollSig[table] === sig && before.length === finalRows.length) continue
       lastPollSig[table] = sig
       if (!writeLS(key, finalRows)) {
@@ -300,6 +306,30 @@ export async function resyncAuthoritative(): Promise<{ ok: boolean; changed: str
   } catch {
     return { ok: false, changed: [], counts: {} }
   }
+}
+
+/**
+ * Shared full-snapshot download.
+ *
+ * On a cold device the background sync and the first page both ask for the
+ * catalogue. Without this guard that means two multi-megabyte downloads over
+ * a slow uplink. Whichever call starts first owns the request; the others
+ * await it and then read the freshly written local data.
+ */
+let fullSyncInFlight: Promise<{ ok: boolean; changed: string[]; counts: Record<string, number> }> | null = null
+
+export async function resyncAuthoritative(): Promise<{ ok: boolean; changed: string[]; counts: Record<string, number> }> {
+  if (fullSyncInFlight) return fullSyncInFlight
+  fullSyncInFlight = doResyncAuthoritative()
+  try {
+    return await fullSyncInFlight
+  } finally {
+    fullSyncInFlight = null
+  }
+}
+
+export function isFullSyncInFlight(): boolean {
+  return fullSyncInFlight !== null
 }
 
 /**
@@ -414,6 +444,11 @@ export async function pullTable(table: string, opts?: PullOptions): Promise<any[
   // Without a store id the server falls back to a stale default store and
   // returns 0 rows — which would wipe real data. Skip instead.
   if (!getStoreId()) return null
+  // Join an in-flight full snapshot instead of downloading the catalogue a
+  // second time on a cold device.
+  if (fullSyncInFlight) {
+    try { await fullSyncInFlight } catch { /* fall through to a normal pull */ }
+  }
   try {
     const incremental = !opts
     let fetchOpts = opts
@@ -434,6 +469,15 @@ export async function pullTable(table: string, opts?: PullOptions): Promise<any[
       } else {
         fullPull = true
       }
+    }
+
+    // A full pull is exactly what resyncAuthoritative does for every table,
+    // and it is deduped. Using it here means a cold device (or several pages
+    // mounting at once) downloads the catalogue once, not once per caller.
+    if (fullPull && key) {
+      const snapshot = await resyncAuthoritative()
+      if (snapshot.ok) return readLS<any[]>(key, [])
+      // Fall through to a direct table pull if the shared snapshot failed.
     }
 
     const res = await fetch(buildUrl(table, fetchOpts))

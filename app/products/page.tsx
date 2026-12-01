@@ -6,8 +6,7 @@ import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { store, Product, money } from '@/lib/store'
-import { pullTable } from '@/lib/fresh-data'
-import { onDataChanged } from '@/lib/live-sync'
+import { onDataChanged, syncAllNow } from '@/lib/live-sync'
 import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
 import { optimizeImage, formatBytes } from '@/lib/image'
@@ -97,7 +96,9 @@ export default function ProductsPage() {
   useEffect(() => {
     reload()
     recoverStoreId().then(() => {
-      pullTable('products').then(reload)
+      // Use the shared sync engine: on a cold start this joins the background
+      // snapshot instead of downloading the whole catalogue a second time.
+      syncAllNow().then(reload)
     }).catch(() => reload())
   }, [])
   // Cross-device: refresh when another device adds/edits products.

@@ -6,8 +6,7 @@ import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { store, Product, money } from '@/lib/store'
-import { pullTable } from '@/lib/fresh-data'
-import { onDataChanged } from '@/lib/live-sync'
+import { onDataChanged, syncAllNow } from '@/lib/live-sync'
 import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
 import { Package, Plus, Minus, AlertTriangle, Calendar, Image as ImageIcon, Trash2, Archive, TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -59,7 +58,8 @@ export default function InventoryPage() {
     // Ensure this device is synced to the correct store before fetching data.
     // Fixes devices showing 0 products due to a stale/wrong store ID in session.
     recoverStoreId().then(() => {
-      pullTable('products').then(() => {
+      // Shared sync engine — deduped with the background snapshot on cold start.
+      syncAllNow().then(() => {
         reload()
         setLoading(false)
       }).catch(() => setLoading(false))

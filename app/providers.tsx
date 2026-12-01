@@ -32,10 +32,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
   //
   // Older service workers cached /pos/api/* responses, which froze devices on
   // an old product snapshot. Repair that before the first sync, then reload
-  // once so the fixed worker takes over.
+  // once so the fixed worker takes over. The worker is only registered AFTER
+  // the repair check, so a brand-new device never repairs itself.
   useEffect(() => {
     let cancelled = false
     let stopSync: (() => void) | undefined
+    let stopUpdates: (() => void) | undefined
     ;(async () => {
       const repaired = await repairStaleCaches()
       if (cancelled) return
@@ -44,28 +46,26 @@ export function Providers({ children }: { children: React.ReactNode }) {
         return
       }
       stopSync = startBackgroundSync()
+      stopUpdates = watchAppUpdates(() => {
+        toast((t) => (
+          <div className="space-y-2 text-sm">
+            <p>A EMDPOS update is ready. Finish your current work, then update the app.</p>
+            <div className="flex gap-3">
+              <button className="font-semibold underline" onClick={() => {
+                if (navigator.onLine) window.location.reload()
+                else toast.error('Reconnect before updating the app.')
+              }}>Update app</button>
+              <button className="text-zinc-400" onClick={() => toast.dismiss(t.id)}>Later</button>
+            </div>
+          </div>
+        ), { id: 'app-update', duration: Infinity })
+      })
     })()
     return () => {
       cancelled = true
       stopSync?.()
+      stopUpdates?.()
     }
-  }, [])
-
-  useEffect(() => {
-    return watchAppUpdates(() => {
-      toast((t) => (
-        <div className="space-y-2 text-sm">
-          <p>A EMDPOS update is ready. Finish your current work, then update the app.</p>
-          <div className="flex gap-3">
-            <button className="font-semibold underline" onClick={() => {
-              if (navigator.onLine) window.location.reload()
-              else toast.error('Reconnect before updating the app.')
-            }}>Update app</button>
-            <button className="text-zinc-400" onClick={() => toast.dismiss(t.id)}>Later</button>
-          </div>
-        </div>
-      ), { id: 'app-update', duration: Infinity })
-    })
   }, [])
 
   useEffect(() => {
