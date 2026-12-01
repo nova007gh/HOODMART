@@ -113,12 +113,30 @@ async function run(req: NextRequest) {
     results.push({ store: store.name, daysLeft, stage, status })
   }
 
+  // Anything still queued (e.g. the provider key was added after queueing)
+  // gets another delivery attempt on the next run.
+  let retried = 0
+  if (smsConfigured()) {
+    const { data: pending } = await admin
+      .from('sms_report_outbox')
+      .select('*')
+      .eq('kind', 'renewal')
+      .eq('status', 'queued')
+      .order('created_at')
+      .limit(20)
+    for (const job of pending || []) {
+      const status = await deliverBillingSMS(admin, job)
+      if (status === 'accepted') retried++
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     providerConfigured: smsConfigured(),
     checked: stores?.length ?? 0,
     queued,
     sent,
+    retried,
     skipped,
     results,
   })
