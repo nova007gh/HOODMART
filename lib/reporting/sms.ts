@@ -4,6 +4,38 @@ export function smsConfigured() {
   return Boolean(process.env.BMS_SMS_API_KEY && /^[A-Za-z0-9 ]{1,11}$/.test(process.env.BMS_SMS_SENDER || ''))
 }
 
+/**
+ * Single provider call used by every SMS kind (reports + billing reminders).
+ * Ambiguous outcomes are reported as `unknown` and must never be retried
+ * automatically — a timeout can happen after the provider accepted the message.
+ */
+export async function sendProviderSMS(
+  recipient: string,
+  message: string
+): Promise<{ status: 'accepted' | 'rejected' | 'unknown'; providerId: string | null }> {
+  let status: 'accepted' | 'rejected' | 'unknown' = 'unknown'
+  let providerId: string | null = null
+  try {
+    const endpoint = new URL('https://api.mnotify.com/api/sms/quick')
+    endpoint.searchParams.set('key', process.env.BMS_SMS_API_KEY!)
+    const response = await fetch(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: [recipient], sender: process.env.BMS_SMS_SENDER, message, is_schedule: false, schedule_date: '' }),
+      signal: AbortSignal.timeout(12000), cache: 'no-store',
+    })
+    const body = await response.json()
+    if (response.ok && body.status === 'success' && String(body.code) === '2000' && Number(body.summary?.total_sent) === 1 && Number(body.summary?.total_rejected) === 0) {
+      status = 'accepted'
+      providerId = String(body.summary._id || '') || null
+    } else if (body.status === 'error' && Number(body.summary?.total_sent) === 0) {
+      status = 'rejected'
+    }
+  } catch {
+    // Never log the API-key URL or resend automatically.
+  }
+  return { status, providerId }
+}
+
 export async function queueSMS(db: ReportingDB, storeId: string, key: string, kind: 'daily' | 'monthly', message: string, deliverNow = true) {
   if (message.length > 160 || !/^[a-zA-Z0-9 .,:;/()'-]+$/.test(message)) throw new ReportError('SMS report must fit one basic-GSM segment.')
   const { data: settings, error } = await db.from('sms_report_settings').select('*').eq('store_id', storeId).maybeSingle()
@@ -32,27 +64,7 @@ export async function deliverSMS(db: ReportingDB, job: any): Promise<string> {
     await db.from('sms_report_outbox').update({ status: 'canceled', updated_at: new Date().toISOString() }).eq('id', job.id)
     return 'canceled'
   }
-  let status = 'unknown'
-  let providerId: string | null = null
-  try {
-    const endpoint = new URL('https://api.mnotify.com/api/sms/quick')
-    endpoint.searchParams.set('key', process.env.BMS_SMS_API_KEY!)
-    const response = await fetch(endpoint, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: [job.recipient], sender: process.env.BMS_SMS_SENDER, message: job.message, is_schedule: false, schedule_date: '' }),
-      signal: AbortSignal.timeout(12000), cache: 'no-store',
-    })
-    const body = await response.json()
-    if (response.ok && body.status === 'success' && String(body.code) === '2000' && Number(body.summary?.total_sent) === 1 && Number(body.summary?.total_rejected) === 0) {
-      status = 'accepted'
-      providerId = String(body.summary._id || '') || null
-    } else if (body.status === 'error' && Number(body.summary?.total_sent) === 0) {
-      status = 'rejected'
-    }
-  } catch {
-    // A timeout may occur AFTER acceptance. Never log the API-key URL or resend
-    // automatically: an administrator must reconcile it with BMS first.
-  }
+  const { status, providerId } = await sendProviderSMS(job.recipient, job.message)
   const { error: saveError } = await db.from('sms_report_outbox').update({ status, provider_id: providerId, updated_at: new Date().toISOString() }).eq('id', job.id).eq('status', 'sending')
   if (saveError) return 'unknown'
   return status

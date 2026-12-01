@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { hasPermission, isAdmin, PERMISSIONS } from '@/lib/auth'
 import { apiUrl } from '@/lib/base-path'
 import { Button } from '@/components/ui/button'
-import { SubscriptionGuard, SubscriptionBanner } from '@/components/subscription-guard'
+import { SubscriptionGuard } from '@/components/subscription-guard'
 import { NotificationBell } from '@/components/notification-bell'
 import { MobileBottomNav } from '@/components/mobile-bottom-nav'
 import { KofiAIDialog } from '@/components/kofi-ai-dialog'
@@ -196,7 +196,6 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="flex-1 min-w-0 flex flex-col min-h-screen pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
-        {session && <SubscriptionBanner canManageBilling={isAdmin(session.user)} />}
         {!isOnline && (
           <div className="bg-red-500/20 border-b border-red-500/30 text-red-300 text-xs text-center py-1.5 px-4 flex items-center justify-center gap-2">
             <WifiOff className="h-3.5 w-3.5 shrink-0" />

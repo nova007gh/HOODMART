@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import Link from 'next/link'
 import { ownerFetch } from '@/lib/owner-client'
+import { displayPhone } from '@/lib/phone'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -40,6 +41,7 @@ import {
   KeyRound,
   Copy,
   Store,
+  MessageSquare,
 } from 'lucide-react'
 import { PLAN_PRICE_GHS, PlanKey } from '@/lib/subscription'
 
@@ -67,6 +69,8 @@ interface StoreRow {
   subscription_provider: string | null
   created_at: string
   lastActiveAt: string | null
+  /** Renewal-SMS number. Owner console only — never shown to the store. */
+  billing_phone?: string | null
 }
 
 interface PaymentRow {
@@ -217,6 +221,8 @@ export default function OwnerDashboardPage() {
   const [renewTarget, setRenewTarget] = useState<StoreRow | null>(null)
   const [addStoreOpen, setAddStoreOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [noticeTone, setNoticeTone] = useState<'ok' | 'error'>('ok')
+  const [smsSending, setSmsSending] = useState(false)
 
   const load = useCallback(async (showRefresh = false) => {
     if (showRefresh) setRefreshing(true)
@@ -249,6 +255,37 @@ export default function OwnerDashboardPage() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  const sendTestSms = useCallback(async () => {
+    if (smsSending) return
+    setSmsSending(true)
+    setNotice(null)
+    try {
+      const res = await ownerFetch('/api/owner/billing-sms', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setNoticeTone('error')
+        setNotice(`Test SMS failed: ${body.error || `HTTP ${res.status}`}`)
+        return
+      }
+      setNoticeTone(body.status === 'rejected' || body.status === 'unknown' ? 'error' : 'ok')
+      if (body.status === 'accepted') {
+        setNotice(`Test SMS sent to ${body.recipient} (${body.store}).`)
+      } else if (body.status === 'queued') {
+        setNotice(`Test SMS queued for ${body.recipient}. Add BMS_SMS_API_KEY and BMS_SMS_SENDER on the server to deliver it.`)
+      } else {
+        setNotice(`Test SMS ${body.status} for ${body.recipient}.`)
+      }
+    } catch (err: any) {
+      setNoticeTone('error')
+      setNotice(err?.message || 'Test SMS failed.')
+    } finally {
+      setSmsSending(false)
+    }
+  }, [smsSending])
 
   // Auto-refresh every 60s
   useEffect(() => {
@@ -466,6 +503,15 @@ export default function OwnerDashboardPage() {
             variant="outline"
             size="sm"
             className="border-zinc-700 text-zinc-400 hover:text-white"
+            onClick={sendTestSms}
+            disabled={smsSending}
+          >
+            <MessageSquare className={`h-4 w-4 mr-1 ${smsSending ? 'animate-pulse' : ''}`} /> Test SMS
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-zinc-700 text-zinc-400 hover:text-white"
             onClick={() => load(true)}
             disabled={refreshing}
           >
@@ -475,7 +521,11 @@ export default function OwnerDashboardPage() {
       </div>
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-4 py-2.5 text-sm text-emerald-300">
+        <div className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm ${
+          noticeTone === 'error'
+            ? 'border-red-500/30 bg-red-950/30 text-red-300'
+            : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-300'
+        }`}>
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {notice}
         </div>
       )}
@@ -1002,6 +1052,7 @@ export default function OwnerDashboardPage() {
                   <th className="px-6 py-2 font-medium">Status</th>
                   <th className="px-6 py-2 font-medium">Provider</th>
                   <th className="px-6 py-2 font-medium">Renews / Trial Ends</th>
+                  <th className="px-6 py-2 font-medium">SMS Alerts</th>
                   <th className="px-6 py-2 font-medium">Days Left</th>
                   <th className="px-6 py-2 font-medium">Last Active</th>
                   <th className="px-6 py-2 font-medium">Joined</th>
@@ -1033,6 +1084,9 @@ export default function OwnerDashboardPage() {
                       {(s.subscription_status === 'trialing' ? s.trial_ends_at : s.current_period_end)
                         ? new Date((s.subscription_status === 'trialing' ? s.trial_ends_at : s.current_period_end) as string).toLocaleDateString()
                         : '—'}
+                    </td>
+                    <td className="px-6 py-3 text-zinc-400 text-xs">
+                      {s.billing_phone ? displayPhone(s.billing_phone) : '—'}
                     </td>
                     <td className="px-6 py-3">
                       {s.daysRemaining !== null ? (
@@ -1128,6 +1182,10 @@ export default function OwnerDashboardPage() {
                       {daysLabel(s.daysRemaining)}
                     </span>
                   )}
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+                  <MessageSquare className="h-3 w-3 shrink-0" />
+                  Renewal SMS: {s.billing_phone ? displayPhone(s.billing_phone) : 'not set'}
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] text-zinc-600">

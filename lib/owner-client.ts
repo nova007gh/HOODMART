@@ -1,6 +1,7 @@
 'use client'
 
 import { supabase } from '@/lib/supabase/client'
+import { apiUrl } from '@/lib/base-path'
 
 /** Returns the current Supabase access token for the logged-in owner session, or null. */
 export async function getOwnerToken(): Promise<string | null> {
@@ -15,5 +16,8 @@ export async function ownerFetch(input: string, init: RequestInit = {}): Promise
   const headers = new Headers(init.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-  return fetch(input, { ...init, headers })
+  // The app can live under a basePath (e.g. /pos). Raw fetch() is not prefixed
+  // automatically, so do it here instead of relying on an nginx rewrite.
+  const url = input.startsWith('/') ? apiUrl(input) : input
+  return fetch(url, { ...init, headers })
 }

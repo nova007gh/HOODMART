@@ -37,7 +37,23 @@ export async function GET(req: NextRequest) {
     }
   } catch {}
 
-  const enriched = stores.map((s) => ({ ...s, lastActiveAt: lastActiveByStore[s.id] || null }))
+  // Billing contact for renewal SMS — stored outside `stores` so client
+  // dashboards never see it. Owner console only.
+  let billingPhoneByStore: Record<string, string> = {}
+  try {
+    const { data: contacts } = await admin
+      .from('store_billing_contacts')
+      .select('store_id, phone')
+    if (contacts) {
+      for (const c of contacts) billingPhoneByStore[c.store_id] = c.phone
+    }
+  } catch {}
+
+  const enriched = stores.map((s) => ({
+    ...s,
+    lastActiveAt: lastActiveByStore[s.id] || null,
+    billing_phone: billingPhoneByStore[s.id] || null,
+  }))
 
   return NextResponse.json({ stores: enriched })
 }

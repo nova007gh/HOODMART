@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
 import { DashboardLayout } from '@/components/layout'
 import { SMSReportSettings } from '@/components/sms-report-settings'
+import { BillingNotice } from '@/components/billing-notice'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
@@ -232,6 +233,7 @@ export default function SettingsPage() {
                 <CardTitle className="text-white flex items-center gap-2"><CreditCard className="h-5 w-5 text-yellow-500" /> Billing</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
+                <BillingNotice />
                 <p className="text-sm text-zinc-400">Manage your subscription, view invoices and update payment methods.</p>
                 <Button asChild type="button" variant="outline" className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
                   <Link href="/billing">Open Billing <ArrowUpRight className="h-3.5 w-3.5 ml-1 inline" /></Link>
