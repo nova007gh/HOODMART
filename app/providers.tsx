@@ -7,7 +7,7 @@ import toast from 'react-hot-toast'
 import * as sync from '@/lib/sync'
 import { startBackgroundSync } from '@/lib/live-sync'
 import { getTheme, applyTheme } from '@/lib/theme'
-import { watchAppUpdates } from '@/lib/pwa-updates'
+import { watchAppUpdates, repairStaleCaches } from '@/lib/pwa-updates'
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -29,8 +29,26 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   // Keep data identical across all devices (phones, tablets, computers).
   // Polls for remote changes and broadcasts refresh events to open pages.
+  //
+  // Older service workers cached /pos/api/* responses, which froze devices on
+  // an old product snapshot. Repair that before the first sync, then reload
+  // once so the fixed worker takes over.
   useEffect(() => {
-    return startBackgroundSync()
+    let cancelled = false
+    let stopSync: (() => void) | undefined
+    ;(async () => {
+      const repaired = await repairStaleCaches()
+      if (cancelled) return
+      if (repaired) {
+        window.location.reload()
+        return
+      }
+      stopSync = startBackgroundSync()
+    })()
+    return () => {
+      cancelled = true
+      stopSync?.()
+    }
   }, [])
 
   useEffect(() => {

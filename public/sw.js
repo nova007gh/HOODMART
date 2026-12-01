@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hoodmart-v2.4.0';
+const CACHE_NAME = 'hoodmart-v2.5.0';
 const urlsToCache = [
   '/pos/',
   '/pos/login',
@@ -26,14 +26,31 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
+/**
+ * API responses must NEVER be cached.
+ *
+ * The app is deployed under /pos, so API calls are /pos/api/... and a check
+ * for '/api/' alone missed them. They were cached cache-first, which meant
+ * every device kept replaying an old sync snapshot (e.g. 198 products) while
+ * the database had hundreds more. Any path containing /api/ is network-only.
+ */
+function isApiRequest(url) {
+  return url.pathname.includes('/api/');
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
-  // Subscription/auth responses must always come directly from the server.
   if (url.origin !== self.location.origin) return;
-  // Never cache API calls or Next.js internals
-  if (url.pathname.startsWith('/_next/') || url.pathname.startsWith('/api/') || url.pathname === '/sw.js' || event.request.headers.get('RSC') === '1') {
+
+  // Never cache API calls, auth, Next.js internals or the worker itself.
+  if (
+    isApiRequest(url) ||
+    url.pathname.startsWith('/_next/') ||
+    url.pathname === '/sw.js' ||
+    event.request.headers.get('RSC') === '1'
+  ) {
     return;
   }
 
@@ -52,21 +69,20 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => {
           return caches.match(event.request).then((resp) => {
-            return resp || caches.match('/login');
+            return resp || caches.match('/pos/login') || caches.match('/pos/');
           });
         })
     );
     return;
   }
 
-  // Cache-first for static assets (images, etc.)
+  // Cache-first for static assets (images, icons, fonts).
   event.respondWith(
     caches.match(event.request)
       .then((response) => {
         if (response) return response;
 
-        const fetchRequest = event.request.clone();
-        return fetch(fetchRequest)
+        return fetch(event.request)
           .then((response) => {
             if (!response || response.status !== 200 || response.type !== 'basic') {
               return response;

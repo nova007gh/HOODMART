@@ -5,6 +5,7 @@ import { AuthGuard } from '@/components/auth-guard'
 import { DashboardLayout } from '@/components/layout'
 import { SMSReportSettings } from '@/components/sms-report-settings'
 import { BillingNotice } from '@/components/billing-notice'
+import { SyncStatusCard } from '@/components/sync-status-card'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
@@ -241,6 +242,8 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
           )}
+
+          {userIsAdmin && <SyncStatusCard />}
 
           {userIsAdmin && (
             <Card className="glass-card">

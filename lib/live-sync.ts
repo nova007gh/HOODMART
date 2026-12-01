@@ -17,7 +17,7 @@
  */
 
 import { flushPending } from '@/lib/sync'
-import { resyncAuthoritative, syncIncremental } from '@/lib/fresh-data'
+import { resyncAuthoritative, syncIncremental, fetchServerCounts } from '@/lib/fresh-data'
 import { getStoreId, recoverStoreId } from '@/lib/auth'
 
 const DATA_EVENT = 'hoodmart:data-changed'
@@ -32,13 +32,26 @@ let timer: ReturnType<typeof setInterval> | null = null
 let syncing = false
 let lastResult = 'never'
 let lastCounts: Record<string, number> = {}
+let lastServerCounts: Record<string, number> = {}
 let hasConverged = false
+let lastError: string | null = null
 
 export interface SyncResult {
   status: 'ok' | 'offline' | 'error'
   at: string
   tables: string[]
   counts: Record<string, number>
+  serverCounts?: Record<string, number>
+  error?: string
+}
+
+export interface SyncState {
+  lastSync: string
+  counts: Record<string, number>
+  serverCounts: Record<string, number>
+  converged: boolean
+  syncing: boolean
+  error: string | null
 }
 
 /** Subscribe to data-change notifications. Returns an unsubscribe fn. */
@@ -67,10 +80,26 @@ export function getLastCounts(): Record<string, number> {
   return lastCounts
 }
 
+export function getSyncState(): SyncState {
+  return {
+    lastSync: lastResult,
+    counts: lastCounts,
+    serverCounts: lastServerCounts,
+    converged: hasConverged,
+    syncing,
+    error: lastError,
+  }
+}
+
+/** Force a complete server snapshot onto this device (used by Repair). */
+export function forceFullSync(): Promise<SyncResult> {
+  return syncAllNow(true)
+}
+
 /** Run a two-way sync right now (incremental unless forced or overdue). */
 export async function syncAllNow(force = false): Promise<SyncResult> {
   if (syncing && !force) {
-    return { status: 'ok', at: lastResult, tables: [], counts: lastCounts }
+    return { status: 'ok', at: lastResult, tables: [], counts: lastCounts, serverCounts: lastServerCounts }
   }
   syncing = true
   try {
@@ -85,8 +114,9 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
     await recoverStoreId()
     // Refuse to run an authoritative wipe with no valid store context.
     if (!getStoreId()) {
+      lastError = 'No store linked to this account'
       lastResult = new Date().toISOString()
-      return { status: 'error', at: lastResult, tables: [], counts: lastCounts }
+      return { status: 'error', at: lastResult, tables: [], counts: lastCounts, error: lastError || 'Sync failed' }
     }
 
     // Push local offline changes first so devices don't overwrite each other.
@@ -101,18 +131,64 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
     // rows changed since the last pull — a full catalogue every minute is
     // what made phones time out and never see new products.
     const needsFull = force || !hasConverged || Date.now() - lastFullSync > FULL_SYNC_MS
-    const { changed, counts } = needsFull
-      ? await resyncAuthoritative()
-      : await syncIncremental()
-    if (needsFull) lastFullSync = Date.now()
+    let changed: string[] = []
+    let counts: Record<string, number> = {}
+    let ok = false
+
+    if (needsFull) {
+      const result = await resyncAuthoritative()
+      changed = result.changed
+      counts = result.counts
+      ok = result.ok
+      // Only remember success. A failed snapshot must be retried on the next
+      // poll instead of being skipped for six hours.
+      if (ok) {
+        lastFullSync = Date.now()
+        hasConverged = true
+        lastError = null
+      } else {
+        lastError = 'Could not load the full store snapshot'
+      }
+    } else {
+      const result = await syncIncremental()
+      changed = result.changed
+      counts = result.counts
+      ok = true
+
+      // Gap check: incremental sync only adds rows changed since the last
+      // pull. If this device still holds fewer products than the server, pull
+      // the complete snapshot so it catches up immediately.
+      lastServerCounts = await fetchServerCounts()
+      const behind =
+        typeof counts.products === 'number' &&
+        typeof lastServerCounts.products === 'number' &&
+        counts.products < lastServerCounts.products
+      if (behind) {
+        const repair = await resyncAuthoritative()
+        if (repair.ok) {
+          changed = Array.from(new Set([...changed, ...repair.changed]))
+          counts = repair.counts
+          lastFullSync = Date.now()
+          lastError = null
+        }
+      }
+    }
+
     lastCounts = counts
     lastResult = new Date().toISOString()
-    hasConverged = true
     if (changed.length) broadcast(changed, counts)
-    return { status: 'ok', at: lastResult, tables: changed, counts }
-  } catch {
+    return {
+      status: ok ? 'ok' : 'error',
+      at: lastResult,
+      tables: changed,
+      counts,
+      serverCounts: lastServerCounts,
+      error: ok ? undefined : lastError || undefined,
+    }
+  } catch (e: any) {
+    lastError = e?.message || 'Sync failed'
     lastResult = new Date().toISOString()
-    return { status: 'error', at: lastResult, tables: [], counts: lastCounts }
+    return { status: 'error', at: lastResult, tables: [], counts: lastCounts, error: lastError || 'Sync failed' }
   } finally {
     syncing = false
   }

@@ -242,19 +242,28 @@ function pendingIdsByTable(): Record<string, Set<string>> {
  * devices show identical data. Preserves rows that are still pending sync.
  * Returns the list of tables whose contents changed.
  */
-export async function resyncAuthoritative(): Promise<{ changed: string[]; counts: Record<string, number> }> {
-  if (typeof window === 'undefined') return { changed: [], counts: {} }
+export async function resyncAuthoritative(): Promise<{ ok: boolean; changed: string[]; counts: Record<string, number> }> {
+  if (typeof window === 'undefined') return { ok: false, changed: [], counts: {} }
   const storeId = getStoreId()
   // Never replace local data without a valid store context — doing so would
   // pull the stale default store (0 products) and wipe real data to zero.
-  if (!storeId) return { changed: [], counts: {} }
+  if (!storeId) return { ok: false, changed: [], counts: {} }
   try {
     const params = new URLSearchParams({ all: '1' })
     if (storeId) params.set('store_id', storeId)
     const res = await fetch(apiUrl(`/api/sync?${params.toString()}`))
-    if (!res.ok) return { changed: [], counts: {} }
+    if (!res.ok) return { ok: false, changed: [], counts: {} }
     const json = await res.json()
-    if (!json?.data) return { changed: [], counts: {} }
+    if (!json?.data) return { ok: false, changed: [], counts: {} }
+
+    // Safety net: an empty product list from the server must never wipe a
+    // device that has real products. This happens when a stale/wrong store id
+    // or a broken deployment returns 0 rows.
+    const serverProducts = json.data.products
+    if (Array.isArray(serverProducts) && serverProducts.length === 0) {
+      const localProducts = readLS<any[]>('hoodmart_v2_products', [])
+      if (localProducts.length > 0) return { ok: false, changed: [], counts: {} }
+    }
 
     const pending = pendingIdsByTable()
     const changed: string[] = []
@@ -280,12 +289,35 @@ export async function resyncAuthoritative(): Promise<{ changed: string[]; counts
       counts[table] = finalRows.length
       if (lastPollSig[table] === sig && before.length === finalRows.length) continue
       lastPollSig[table] = sig
-      writeLS(key, finalRows)
+      if (!writeLS(key, finalRows)) {
+        // Storage is full or blocked: do not claim success, otherwise the
+        // device stays stale until the next 6-hour snapshot.
+        return { ok: false, changed: [], counts: {} }
+      }
       changed.push(table)
     }
-    return { changed, counts }
+    return { ok: true, changed, counts }
   } catch {
-    return { changed: [], counts: {} }
+    return { ok: false, changed: [], counts: {} }
+  }
+}
+
+/**
+ * Ask the server how many rows each table holds (no payload). Used to detect
+ * a device that is missing rows even though incremental sync "succeeded".
+ */
+export async function fetchServerCounts(): Promise<Record<string, number>> {
+  if (typeof window === 'undefined') return {}
+  const storeId = getStoreId()
+  if (!storeId) return {}
+  try {
+    const params = new URLSearchParams({ counts: '1', store_id: storeId })
+    const res = await fetch(apiUrl(`/api/sync?${params.toString()}`))
+    if (!res.ok) return {}
+    const json = await res.json()
+    return json?.counts && typeof json.counts === 'object' ? json.counts : {}
+  } catch {
+    return {}
   }
 }
 
@@ -324,14 +356,16 @@ function readLS<T>(key: string, def: T): T {
   }
 }
 
-function writeLS(key: string, value: any) {
-  if (typeof window === 'undefined') return
+function writeLS(key: string, value: any): boolean {
+  if (typeof window === 'undefined') return false
   try {
     localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch (e) {
     // A quota failure used to be silent, which made devices look "stuck" on
     // old data. Log it so the cause is visible in the console.
     console.warn(`[sync] Could not save "${key}" to localStorage (quota?):`, e)
+    return false
   }
 }
 

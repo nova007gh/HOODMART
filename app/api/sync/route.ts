@@ -67,6 +67,24 @@ export async function GET(request: Request) {
     : ['sales', 'products', 'customers', 'discounts', 'branches', 'suspended',
        'employees', 'suppliers', 'activities', 'gift_cards', 'expenses', 'quotations']
 
+  // Lightweight row counts (no payload). Clients use these to detect a gap:
+  // if the device holds fewer products than the server, it forces a full
+  // re-pull instead of waiting for the 6-hour snapshot.
+  if (searchParams.get('counts') === '1') {
+    const counts: Record<string, number> = {}
+    await Promise.all(tables.map(async (t) => {
+      let q = supabase.from(t).select('*', { count: 'exact', head: true })
+      if (storeId) q = q.eq('store_id', storeId)
+      const { count, error } = await q
+      if (!error && typeof count === 'number') counts[t] = count
+    }))
+    return NextResponse.json({
+      store_id: storeId,
+      counts,
+      syncedAt: new Date().toISOString(),
+    })
+  }
+
   const result: Record<string, any[]> = {}
   const errors: string[] = []
 

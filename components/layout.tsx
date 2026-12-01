@@ -9,6 +9,7 @@ import { apiUrl } from '@/lib/base-path'
 import { Button } from '@/components/ui/button'
 import { SubscriptionGuard } from '@/components/subscription-guard'
 import { NotificationBell } from '@/components/notification-bell'
+import { SyncButton } from '@/components/sync-button'
 import { MobileBottomNav } from '@/components/mobile-bottom-nav'
 import { KofiAIDialog } from '@/components/kofi-ai-dialog'
 import {
@@ -211,6 +212,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           </button>
           <div className="flex-1" />
           <div className="flex items-center gap-2 sm:gap-3">
+            <SyncButton />
             {/* Online/Offline indicator */}
             <div
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
