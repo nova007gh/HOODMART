@@ -7,8 +7,8 @@ import { BASE_PATH } from './base-path'
  * paths starting with /api/, not /pos/api/), which froze devices on an old
  * product snapshot. Bumping this name makes the new worker delete that cache.
  */
-export const APP_CACHE_NAME = 'hoodmart-v2.5.0'
-export const APP_VERSION = '2.5.0'
+export const APP_CACHE_NAME = 'hoodmart-v2.5.3'
+export const APP_VERSION = '2.5.3'
 const VERSION_KEY = 'hoodmart_app_version'
 
 /**

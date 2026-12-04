@@ -453,6 +453,9 @@ export async function pullTable(table: string, opts?: PullOptions): Promise<any[
     const incremental = !opts
     let fetchOpts = opts
     let fullPull = false
+    // Default true (no local table metadata = cold device) and relaxed only
+    // when we know this table already had a recent full pull.
+    let snapshotDue = true
 
     if (incremental && typeof window !== 'undefined' && key) {
       const localRows = readLS<any[]>(key, [])
@@ -460,6 +463,13 @@ export async function pullTable(table: string, opts?: PullOptions): Promise<any[
       const lastPull = readLS<number>(LAST_PULL_PREFIX + table, 0)
       const lastSynced = readLS<string>(LAST_SYNC_PREFIX + table, '')
       const needsFull = !localRows.length || !lastFull || Date.now() - lastFull > FULL_PULL_AFTER_MS
+      // A device that has never completed a full pull (or whose last one is
+      // over 6h old) should join the shared snapshot. An EMPTY table (e.g. no
+      // discounts or branches) must NOT: otherwise every 30s poll treated the
+      // empty table as "needs a full pull" and re-downloaded the entire 1.4 MB
+      // catalogue through resyncAuthoritative. Empty tables get a tiny
+      // single-table request instead.
+      snapshotDue = !lastFull || Date.now() - lastFull > FULL_PULL_AFTER_MS
 
       if (!needsFull && Date.now() - lastPull < MIN_PULL_INTERVAL_MS) {
         return localRows
@@ -474,7 +484,7 @@ export async function pullTable(table: string, opts?: PullOptions): Promise<any[
     // A full pull is exactly what resyncAuthoritative does for every table,
     // and it is deduped. Using it here means a cold device (or several pages
     // mounting at once) downloads the catalogue once, not once per caller.
-    if (fullPull && key) {
+    if (fullPull && key && snapshotDue) {
       const snapshot = await resyncAuthoritative()
       if (snapshot.ok) return readLS<any[]>(key, [])
       // Fall through to a direct table pull if the shared snapshot failed.

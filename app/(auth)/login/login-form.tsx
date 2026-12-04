@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { login, register } from '@/lib/auth'
+import { getLastLoginError, login, register } from '@/lib/auth'
+import { kickSync } from '@/lib/live-sync'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -36,6 +37,7 @@ export default function LoginForm() {
       if (result.ok) {
         toast.success('Account created! Welcome to EMDPOS.')
         // The dashboard's AuthGuard pulls the store data and shows progress
+        kickSync()
         router.push('/dashboard')
       } else {
         const errMsg = result.error && result.error !== '{}' ? result.error : 'Registration failed. Please try again.'
@@ -47,9 +49,10 @@ export default function LoginForm() {
       if (session) {
         toast.success(`Welcome back, ${session.user.name.split(' ')[0]}!`)
         // AuthGuard pulls the store data and displays the syncing state
+        kickSync()
         router.push('/dashboard')
       } else {
-        setError('Invalid email or password.')
+        setError(getLastLoginError() || 'Invalid email or password.')
         setLoading(false)
       }
     }

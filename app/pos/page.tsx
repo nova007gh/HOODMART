@@ -269,7 +269,7 @@ export default function POSPage() {
       
       <div style="margin-top: 8px; text-align:center; font-size:9px; color:#ff6b9d;">
         <strong>Thank you for shopping with us!</strong><br>
-        Visit us again at www.emdulab.com/pos
+        Visit us again soon!
       </div>
     </div>
   `

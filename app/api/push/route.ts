@@ -11,6 +11,59 @@ export const dynamic = 'force-dynamic'
  * blocks inserts/updates/deletes. This endpoint acts as a proxy so
  * sales made by cashiers reach Supabase and are visible to the admin.
  */
+/**
+ * Coerce numbers coming from older clients. Phones/PCs can send "" or a
+ * locale-formatted value like "1,200", which Postgres rejects with
+ * `invalid input syntax for type numeric`. That used to fail the whole
+ * product upload (and leave it stuck in the retry queue forever).
+ */
+function toNumber(value: unknown, fallback = 0): number {
+  if (value === null || value === undefined || value === '') return fallback
+  const n = typeof value === 'number' ? value : Number(String(value).replace(/,/g, '').trim())
+  return Number.isFinite(n) ? n : fallback
+}
+
+function toInteger(value: unknown, fallback = 0): number {
+  return Math.trunc(toNumber(value, fallback))
+}
+
+function toBool(value: unknown): boolean {
+  return value === true || value === 'true' || value === 1 || value === '1'
+}
+
+/** Normalise a row before it reaches Postgres. */
+function sanitizePayload(table: string, payload: any): any {
+  if (!payload || typeof payload !== 'object') return payload
+  const clean: Record<string, any> = { ...payload }
+  // Never send explicit undefined values.
+  for (const key of Object.keys(clean)) {
+    if (clean[key] === undefined) delete clean[key]
+  }
+
+  if (table === 'products') {
+    if (typeof clean.name === 'string') clean.name = clean.name.trim()
+    for (const key of ['price', 'cost', 'discountPercent']) {
+      if (key in clean) clean[key] = toNumber(clean[key])
+    }
+    for (const key of ['stock', 'minStock', 'receivingQuantity', 'reorderLevel']) {
+      if (key in clean) clean[key] = toInteger(clean[key])
+    }
+    if ('isSerialized' in clean) clean.isSerialized = toBool(clean.isSerialized)
+    if ('deleted' in clean) clean.deleted = toBool(clean.deleted)
+  }
+
+  if (table === 'sales' || table === 'quotations') {
+    for (const key of ['subtotal', 'discount', 'total']) {
+      if (key in clean) clean[key] = toNumber(clean[key])
+    }
+  }
+
+  if (table === 'expenses' && 'amount' in clean) clean.amount = toNumber(clean.amount)
+  if (table === 'gift_cards' && 'balance' in clean) clean.balance = toNumber(clean.balance)
+
+  return clean
+}
+
 export async function POST(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -41,10 +94,20 @@ export async function POST(request: Request) {
     }
 
     // Stamp with store_id and updated_at
-    const storeId = body.store_id || payload.store_id
+    const storeId = body.store_id || payload.store_id || process.env.DEFAULT_STORE_ID
+    if (!storeId) {
+      return NextResponse.json({ error: 'Missing store_id' }, { status: 400 })
+    }
+    const clean = sanitizePayload(table, payload)
+    if (op !== 'delete' && (clean.id === undefined || clean.id === null || clean.id === '')) {
+      return NextResponse.json({ error: 'Missing id' }, { status: 400 })
+    }
+    if (table === 'products' && op !== 'delete' && !clean.name) {
+      return NextResponse.json({ error: 'Product name is required' }, { status: 400 })
+    }
     const stamped = {
-      ...payload,
-      store_id: storeId || payload.store_id,
+      ...clean,
+      store_id: storeId,
       updated_at: new Date().toISOString(),
     }
 
@@ -64,7 +127,10 @@ export async function POST(request: Request) {
         data = retry.data
         error = retry.error
       }
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      if (error) {
+        console.error('[push] upsert failed', { table, storeId, id: stamped?.id, error: error.message })
+        return NextResponse.json({ error: error.message }, { status: 500 })
+      }
       return NextResponse.json({ success: true, op: 'upsert', table, id: data?.[0]?.id })
     }
   } catch (e: any) {

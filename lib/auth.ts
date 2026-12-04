@@ -191,8 +191,16 @@ export function deleteUser(email: string): void {
   saveUsers(users)
 }
 
+let lastLoginError: string | null = null
+
+/** Human-readable reason for the most recent failed login attempt. */
+export function getLastLoginError(): string | null {
+  return lastLoginError
+}
+
 export async function login(email: string, password: string): Promise<Session | null> {
   const normalized = email.trim().toLowerCase()
+  lastLoginError = null
 
   // If Supabase is configured, use Supabase Auth
   if (isSupabaseConfigured() && supabase) {
@@ -201,7 +209,10 @@ export async function login(email: string, password: string): Promise<Session | 
         email: normalized,
         password,
       })
-      if (error || !data.user) return null
+      if (error || !data.user) {
+        lastLoginError = error?.message || 'Invalid email or password.'
+        return null
+      }
 
       // Fetch store_id, store name, role, and permissions from store_members
       let storeId: string | undefined
@@ -266,7 +277,10 @@ export async function login(email: string, password: string): Promise<Session | 
         if (typeof window !== 'undefined') localStorage.setItem(SESSION_KEY, JSON.stringify(session))
       } catch {}
       return session
-    } catch {
+    } catch (e: any) {
+      // A 400/500 from the server (e.g. a carrier proxy or a deploy) must not
+      // be reported as "wrong password" — that made the app look broken.
+      lastLoginError = e?.message || 'Could not reach the server. Check your connection and try again.'
       return null
     }
   }
@@ -285,6 +299,7 @@ export async function login(email: string, password: string): Promise<Session | 
     } catch {}
     return session
   }
+  lastLoginError = 'Invalid email or password.'
   return null
 }
 

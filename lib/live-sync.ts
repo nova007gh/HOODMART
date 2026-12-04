@@ -25,15 +25,68 @@ const DATA_EVENT = 'hoodmart:data-changed'
 // is pulled on first run, on manual sync, and every 6 hours.
 const POLL_MS = 60_000
 const FULL_SYNC_MS = 6 * 60 * 60 * 1000
-let lastFullSync = 0
+const FULL_SYNC_AT_KEY = 'hoodmart_last_full_sync_at'
+const FULL_SYNC_FAIL_KEY = 'hoodmart_last_full_sync_fail_at'
+// A failed snapshot must not be retried on every 60s poll: phones on a slow
+// link would spend the whole day downloading the catalogue.Retry after 5 minutes.
+const FULL_RETRY_MS = 5 * 60 * 1000
+
+/** Persisted so a reload, a new tab or a second module instance does not
+ *  trigger another multi-megabyte snapshot. Without this, every page load
+ *  reset the in-memory flag and re-downloaded the whole catalogue. */
+function readStoredNumber(key: string): number {
+  if (typeof window === 'undefined') return 0
+  try {
+    const n = Number(localStorage.getItem(key) || 0)
+    // Ignore future timestamps from a device with a skewed clock.
+    return Number.isFinite(n) && n > 0 && n < Date.now() + 60_000 ? n : 0
+  } catch {
+    return 0
+  }
+}
+
+function readStoredFullSync(): number {
+  return readStoredNumber(FULL_SYNC_AT_KEY)
+}
+
+function readStoredFullSyncFailure(): number {
+  return readStoredNumber(FULL_SYNC_FAIL_KEY)
+}
+
+function storeFullSync(ts: number): void {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(FULL_SYNC_AT_KEY, String(ts))
+    localStorage.removeItem(FULL_SYNC_FAIL_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+function storeFullSyncFailure(ts: number): void {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(FULL_SYNC_FAIL_KEY, String(ts))
+  } catch {
+    /* ignore */
+  }
+}
+
+let lastFullSync = readStoredFullSync()
+// Treat a snapshot taken less than 6h ago as still valid. Incremental sync
+// keeps products current in between; the 6h snapshot still cleans up extras.
+let hasConverged = lastFullSync > 0 && Date.now() - lastFullSync < FULL_SYNC_MS
 
 let started = false
 let timer: ReturnType<typeof setInterval> | null = null
 let syncing = false
+// Set when a sync is requested while another one is already running (e.g. the
+// user signs in just as the pre-login poll is finishing). The running pass
+// drains it in `finally` so the post-login sync is never skipped.
+let kickPending = false
 let lastResult = 'never'
 let lastCounts: Record<string, number> = {}
 let lastServerCounts: Record<string, number> = {}
-let hasConverged = false
 let lastError: string | null = null
 
 export interface SyncResult {
@@ -96,6 +149,21 @@ export function forceFullSync(): Promise<SyncResult> {
   return syncAllNow(true)
 }
 
+/**
+ * Called right after sign-in (or when the app regains a session).
+ * Clears any stale error from the signed-out state, refreshes the UI badge,
+ * and runs a sync immediately — waiting for an in-flight pass if needed.
+ */
+export function kickSync(): void {
+  lastError = null
+  broadcast([], lastCounts)
+  if (syncing) {
+    kickPending = true
+    return
+  }
+  void syncAllNow()
+}
+
 /** Run a two-way sync right now (incremental unless forced or overdue). */
 export async function syncAllNow(force = false): Promise<SyncResult> {
   if (syncing && !force) {
@@ -114,10 +182,15 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
     await recoverStoreId()
     // Refuse to run an authoritative wipe with no valid store context.
     if (!getStoreId()) {
-      lastError = 'No store linked to this account'
+      // Normal on the login page / while the session is still being written.
+      // Do not paint a red "sync issue" badge for it; the next sync after
+      // sign-in resolves the store and clears this state.
+      lastError = null
       lastResult = new Date().toISOString()
-      return { status: 'error', at: lastResult, tables: [], counts: lastCounts, error: lastError || 'Sync failed' }
+      return { status: 'ok', at: lastResult, tables: [], counts: lastCounts }
     }
+    // A real sync is starting: drop any error left over from before login.
+    lastError = null
 
     // Push local offline changes first so devices don't overwrite each other.
     try {
@@ -126,11 +199,18 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
       /* keep going with the authoritative pull even if push had a transient error */
     }
 
-    // First run, manual sync, or every 6h: replace local tables with the
-    // complete server snapshot so all devices converge. Otherwise only pull
-    // rows changed since the last pull — a full catalogue every minute is
-    // what made phones time out and never see new products.
-    const needsFull = force || !hasConverged || Date.now() - lastFullSync > FULL_SYNC_MS
+    // Re-read shared state on every pass: another tab (or the same device in
+    // another window) may already have completed the snapshot.
+    const sharedFullSync = readStoredFullSync()
+    if (sharedFullSync > lastFullSync) {
+      lastFullSync = sharedFullSync
+      if (Date.now() - sharedFullSync < FULL_SYNC_MS) hasConverged = true
+    }
+    const overdue = Date.now() - lastFullSync > FULL_SYNC_MS
+    const lastFailure = readStoredFullSyncFailure()
+    const retryAllowed = Date.now() - Math.max(lastFailure, lastFullSync) > FULL_RETRY_MS
+    const needsFull =
+      force || overdue || (!hasConverged && retryAllowed)
     let changed: string[] = []
     let counts: Record<string, number> = {}
     let ok = false
@@ -140,14 +220,31 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
       changed = result.changed
       counts = result.counts
       ok = result.ok
-      // Only remember success. A failed snapshot must be retried on the next
-      // poll instead of being skipped for six hours.
+      // Only remember success. A failed snapshot must be retried later instead
+      // of being skipped for six hours — but not on every single poll.
       if (ok) {
         lastFullSync = Date.now()
         hasConverged = true
         lastError = null
+        storeFullSync(lastFullSync)
       } else {
         lastError = 'Could not load the full store snapshot'
+        storeFullSyncFailure(Date.now())
+        // Do not leave the device stale just because the big snapshot failed:
+        // fall back to the cheap incremental pull and only retry the full
+        // snapshot after the backoff window.
+        try {
+          const inc = await syncIncremental()
+          if (inc.changed.length || Object.keys(inc.counts).length) {
+            changed = Array.from(new Set([...changed, ...inc.changed]))
+            counts = Object.keys(inc.counts).length ? inc.counts : counts
+            lastServerCounts = await fetchServerCounts()
+            ok = true
+            lastError = null
+          }
+        } catch {
+          /* keep the reported error */
+        }
       }
     } else {
       const result = await syncIncremental()
@@ -163,13 +260,30 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
         typeof counts.products === 'number' &&
         typeof lastServerCounts.products === 'number' &&
         counts.products < lastServerCounts.products
-      if (behind) {
+      if (behind && (force || retryAllowed)) {
         const repair = await resyncAuthoritative()
         if (repair.ok) {
           changed = Array.from(new Set([...changed, ...repair.changed]))
           counts = repair.counts
           lastFullSync = Date.now()
+          hasConverged = true
           lastError = null
+          storeFullSync(lastFullSync)
+        } else {
+          storeFullSyncFailure(Date.now())
+        }
+      } else if (
+        typeof counts.products === 'number' &&
+        typeof lastServerCounts.products === 'number' &&
+        counts.products === lastServerCounts.products
+      ) {
+        // Device already matches the server: mark it converged so the next
+        // poll/opened tab does not pull the full snapshot again.
+        hasConverged = true
+        lastError = null
+        if (!lastFullSync) {
+          lastFullSync = Date.now()
+          storeFullSync(lastFullSync)
         }
       }
     }
@@ -191,6 +305,10 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
     return { status: 'error', at: lastResult, tables: [], counts: lastCounts, error: lastError || 'Sync failed' }
   } finally {
     syncing = false
+    if (kickPending) {
+      kickPending = false
+      void syncAllNow()
+    }
   }
 }
 
