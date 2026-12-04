@@ -16,7 +16,7 @@
  * and on the /pos basePath deployment.
  */
 
-import { flushPending } from '@/lib/sync'
+import { flushPending, getPendingCount } from '@/lib/sync'
 import { resyncAuthoritative, syncIncremental, fetchServerCounts } from '@/lib/fresh-data'
 import { getStoreId, recoverStoreId } from '@/lib/auth'
 
@@ -253,14 +253,22 @@ export async function syncAllNow(force = false): Promise<SyncResult> {
       ok = true
 
       // Gap check: incremental sync only adds rows changed since the last
-      // pull. If this device still holds fewer products than the server, pull
-      // the complete snapshot so it catches up immediately.
+      // pull. If this device holds fewer products than the server, pull the
+      // complete snapshot so it catches up immediately. If it holds MORE, a
+      // product was deleted elsewhere — pull the snapshot too, but only when
+      // nothing is still waiting to upload (otherwise we would wipe an
+      // unsynced local product).
       lastServerCounts = await fetchServerCounts()
       const behind =
         typeof counts.products === 'number' &&
         typeof lastServerCounts.products === 'number' &&
         counts.products < lastServerCounts.products
-      if (behind && (force || retryAllowed)) {
+      const ahead =
+        typeof counts.products === 'number' &&
+        typeof lastServerCounts.products === 'number' &&
+        counts.products > lastServerCounts.products
+      const hasUnsynced = getPendingCount() > 0
+      if ((behind || ahead) && !hasUnsynced && (force || retryAllowed)) {
         const repair = await resyncAuthoritative()
         if (repair.ok) {
           changed = Array.from(new Set([...changed, ...repair.changed]))

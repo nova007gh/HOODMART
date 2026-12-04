@@ -125,6 +125,10 @@ export async function pushLocalChange(table: string, payload: any, op: SyncOp = 
   }
 }
 
+export function getPendingCount(): number {
+  return getPending().length
+}
+
 export async function flushPending(): Promise<number> {
   const pending = getPending()
   if (!pending.length) return 0
