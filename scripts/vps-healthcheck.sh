@@ -19,6 +19,7 @@ APP_LOCAL="http://127.0.0.1:3001/pos/login"
 APP_PUBLIC="https://emdulab.com/pos/login"
 AUTH_HEALTH="https://emdulab.com/supabase/auth/v1/health"
 STORE_ID="${DEFAULT_STORE_ID:-c5264aff-3bca-416d-abe3-3b3241070f92}"
+EXPECTED_IP="${EXPECTED_IP:-45.140.201.112}"
 CERT="/etc/nginx/ssl/emdulab-fullchain.pem"
 LOG="/var/log/emdpos-health.log"
 STATE_DIR="/var/lib/emdpos-health"
@@ -73,6 +74,20 @@ if [ "$public_code" != "200" ]; then
   else
     log "ERROR nginx config invalid; not reloading"
   fi
+fi
+
+# 3b) Public DNS must still point at this server. The /etc/hosts entry makes
+# the curl above resolve locally, so verify real DNS separately (this is the
+# check that catches a registrar suspension / wrong A record).
+dns_ok=0
+dns_ip=""
+for resolver in 1.1.1.1 8.8.8.8; do
+  dns_ip="$(dig +short @$resolver emdulab.com A 2>/dev/null | head -n1)"
+  [ "$dns_ip" = "$EXPECTED_IP" ] && dns_ok=1
+done
+if [ "$dns_ok" -ne 1 ]; then
+  problems=$((problems + 1))
+  log "UNHEALTHY DNS emdulab.com -> ${dns_ip:-none} (expected $EXPECTED_IP)"
 fi
 
 # 4) Auth service (GoTrue requires the anon apikey header).
