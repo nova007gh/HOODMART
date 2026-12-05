@@ -34,6 +34,21 @@ export async function getSubscriptionInfo(): Promise<SubscriptionInfo> {
 
   const storeId = getStoreId()
   if (!storeId) {
+    // Fallback: resolve the active store from the caller's memberships so the
+    // subscription can be verified even when the local session lacks a storeId.
+    try {
+      const { data: u } = await supabase.auth.getUser()
+      const userId = u?.user?.id
+      if (userId) {
+        const { data: mem } = await supabase.from('store_members').select('store_id').eq('user_id', userId).single()
+        storeId = mem?.store_id || undefined
+      }
+    } catch (e) {
+      console.warn('[subscription] store resolution fallback failed:', (e as Error)?.message)
+    }
+  }
+
+  if (!storeId) {
     return {
       status: 'trialing',
       plan: 'free',
