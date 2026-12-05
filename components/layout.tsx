@@ -29,6 +29,7 @@ import {
   Briefcase,
   Truck,
   Gift,
+  Heart,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -124,7 +125,11 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         <div className="flex h-16 items-center justify-between px-6 border-b border-yellow-500/20 shrink-0 bg-gradient-to-b from-yellow-500/5 to-transparent">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center gold-gradient rounded-lg shadow-[0_0_15px_rgba(250,204,21,0.3)]">
-              <Store className="h-5 w-5 text-black" />
+              {new Date().getMonth() === 11 ? (
+                <Heart className="h-5 w-5 text-black" fill="currentColor" />
+              ) : (
+                <Store className="h-5 w-5 text-black" />
+              )}
             </div>
             <span className="text-lg font-semibold gold-text tracking-wide">{storeName}</span>
           </div>

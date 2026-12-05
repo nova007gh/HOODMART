@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { PLAN_PRICE_GHS } from '@/lib/subscription'
 import {
   Store,
+  Heart,
   ShoppingCart,
   BarChart3,
   Shield,
@@ -49,7 +50,11 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="h-9 w-9 gold-gradient rounded-lg flex items-center justify-center">
-              <Store className="h-5 w-5 text-black" />
+              {new Date().getMonth() === 11 ? (
+                <Heart className="h-5 w-5 text-black" fill="currentColor" />
+              ) : (
+                <Store className="h-5 w-5 text-black" />
+              )}
             </div>
             <span className="text-xl font-bold gold-text">HOODMART</span>
           </div>

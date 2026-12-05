@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Eye, EyeOff, Store, Lock, Mail, UserPlus } from 'lucide-react'
+import { Eye, EyeOff, Store, Heart, Lock, Mail, UserPlus } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export default function LoginForm() {
@@ -60,7 +60,11 @@ export default function LoginForm() {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-20 h-20 gold-gradient rounded-2xl mb-4 animate-gold-pulse">
-            <Store className="w-10 h-10 text-black" />
+            {new Date().getMonth() === 11 ? (
+              <Heart className="w-10 h-10 text-black" fill="currentColor" />
+            ) : (
+              <Store className="w-10 h-10 text-black" />
+            )}
           </div>
           <h1 className="text-4xl font-bold gold-text mb-2">HOODMART</h1>
           <p className="text-zinc-400">Retail OS — Gold Edition</p>
