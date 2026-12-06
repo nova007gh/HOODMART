@@ -148,6 +148,19 @@ interface CompareData {
   changePct: number
 }
 
+interface RecentUpdateData {
+  count: number
+  products: Array<{ id: string; name: string; updatedAt: string; stock: number; price: number; category: string | null }>
+  missingDates: number
+}
+
+interface AdminActionData {
+  priority: string
+  title: string
+  detail: string
+  suggestedStep: string
+}
+
 function generateSalesSummary(data: SalesSummaryData, rangeLabel: string): string {
   if (data.transactionCount === 0) {
     return `No completed transactions were found for this period.\n\n**Period:** ${rangeLabel}\n**Scope:** All stores`
@@ -711,6 +724,63 @@ function generateAOV(value: number, rangeLabel: string): string {
   return lines.join('\n')
 }
 
+function generateRecentUpdates(data: RecentUpdateData, rangeLabel: string): string {
+  const lines: string[] = []
+  if (data.count === 0) {
+    lines.push(`No product records were created or updated for ${rangeLabel}.`)
+    if (data.missingDates > 0) lines.push(`- ${data.missingDates} product(s) have no usable update timestamp and are excluded.`)
+    lines.push('')
+    lines.push(`**Period:** ${rangeLabel}`)
+    lines.push('**Scope:** This store')
+    lines.push('**Confidence:** High')
+    return lines.join('\n')
+  }
+
+  lines.push(`**${data.count} product record(s) were created or updated for ${rangeLabel}.**`)
+  lines.push('')
+  lines.push('**Verified data:**')
+  for (const p of data.products) {
+    const when = p.updatedAt.slice(0, 16).replace('T', ' ')
+    lines.push(`- **${p.name}** — ${money(p.price)}, stock ${p.stock}, updated ${when}${p.category ? `, ${p.category}` : ''}`)
+  }
+  if (data.count > data.products.length) lines.push(`- …and ${data.count - data.products.length} more.`)
+  if (data.missingDates > 0) lines.push(`- ${data.missingDates} product(s) have no usable update timestamp and are excluded.`)
+
+  lines.push('')
+  lines.push('**Interpretation:** These are the most recent product master-data changes (price, stock, category or details) recorded in this period.')
+  lines.push('')
+  lines.push(`**Period:** ${rangeLabel}`)
+  lines.push('**Scope:** This store')
+  lines.push('**Confidence:** High')
+  return lines.join('\n')
+}
+
+function generateAdminActions(data: AdminActionData[], rangeLabel: string): string {
+  if (data.length === 0) {
+    return `No urgent actions were detected for ${rangeLabel}. Stock, expiry, cost data and transaction patterns look normal.\n\n**Period:** ${rangeLabel}\n**Scope:** This store\n**Confidence:** High`
+  }
+
+  const lines: string[] = []
+  lines.push(`Here are the actions that need attention for ${rangeLabel}:`)
+  for (const level of ['high', 'medium', 'low'] as const) {
+    const group = data.filter((a) => a.priority === level)
+    if (!group.length) continue
+    lines.push('')
+    lines.push(`**${level === 'high' ? 'High' : level === 'medium' ? 'Medium' : 'Low'} priority:**`)
+    for (const action of group) {
+      lines.push(`- **${action.title}**${action.detail ? ` — ${action.detail}` : ''}`)
+      lines.push(`  Next step: ${action.suggestedStep}`)
+    }
+  }
+  lines.push('')
+  lines.push('**Interpretation:** These suggestions come from recorded sales, stock and activity data. They are recommendations only — Kofi AI never changes transactions, prices or stock.')
+  lines.push('')
+  lines.push(`**Period:** ${rangeLabel}`)
+  lines.push('**Scope:** This store')
+  lines.push('**Confidence:** Medium')
+  return lines.join('\n')
+}
+
 export function generateResponse(
   results: AIToolResult[],
   rangeLabel: string,
@@ -782,6 +852,12 @@ export function generateResponse(
         break
       case 'get_average_order_value':
         parts.push(generateAOV(result.data as number, rangeLabel))
+        break
+      case 'get_recent_product_updates':
+        parts.push(generateRecentUpdates(result.data as RecentUpdateData, rangeLabel))
+        break
+      case 'get_admin_action_center':
+        parts.push(generateAdminActions(result.data as AdminActionData[], rangeLabel))
         break
       default:
         parts.push(`Data retrieved from ${result.toolName}.`)

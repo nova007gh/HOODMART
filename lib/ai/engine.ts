@@ -6,6 +6,7 @@ import { checkRateLimit, recordRequest } from './rate-limit'
 import { canAccessAI } from './permissions'
 import { User } from '@/lib/auth'
 import { parseDateRange, hasDateKeyword } from './date-range'
+import { findHelp } from './help'
 
 export interface LocalAIResult {
   answer: string
@@ -118,6 +119,29 @@ export function processQuestion(
 
   // Resolve follow-up questions with conversation context
   const resolvedQuestion = resolveWithContext(question, conversationId)
+
+  // Feature/help questions are answered from the static POS knowledge base.
+  const help = findHelp(question)
+  if (help) {
+    recordRequest()
+    const durationMs = Date.now() - startTime
+    if (conversationId) {
+      conversationStore.addMessage({ conversationId, role: 'user', content: question })
+      conversationStore.addMessage({ conversationId, role: 'assistant', content: help.answer, model: 'help' })
+    }
+    logAudit({
+      timestamp: new Date().toISOString(),
+      user: user.email,
+      role: user.role,
+      question,
+      toolsUsed: ['pos_help'],
+      dateRange: '',
+      status: 'success',
+      durationMs,
+      model: 'help',
+    })
+    return { answer: help.answer, toolResults: [], dateRangeLabel: '', durationMs }
+  }
 
   const ctx: AIToolContext = {
     user,

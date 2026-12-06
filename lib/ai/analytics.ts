@@ -611,3 +611,151 @@ export function getHourlySales(range: DateRange): Array<{ hour: number; count: n
 export function getAverageOrderValue(range: DateRange): number {
   return getSalesSummary(range).averageOrderValue
 }
+
+// ============================================
+// RECENT PRODUCT UPDATES
+// ============================================
+
+export interface RecentProductUpdate {
+  id: string
+  name: string
+  updatedAt: string
+  stock: number
+  price: number
+  category: string | null
+}
+
+/**
+ * Products whose synced record changed inside the date range. Uses the
+ * `updated_at` stamp written by the sync layer; products without a usable
+ * stamp are counted separately instead of being guessed.
+ */
+export function getRecentProductUpdates(range: DateRange, limit = 20): {
+  count: number
+  products: RecentProductUpdate[]
+  missingDates: number
+} {
+  const products = store.getProducts().filter((p) => !p.deleted)
+  const updates: RecentProductUpdate[] = []
+  let missingDates = 0
+  for (const p of products) {
+    if (!p.updated_at) { missingDates++; continue }
+    const time = Date.parse(p.updated_at)
+    if (!Number.isFinite(time)) { missingDates++; continue }
+    if (!isInDateRange(p.updated_at, range)) continue
+    updates.push({
+      id: p.id,
+      name: p.name,
+      updatedAt: p.updated_at,
+      stock: p.stock ?? 0,
+      price: p.price,
+      category: p.category ?? null,
+    })
+  }
+  updates.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  return { count: updates.length, products: updates.slice(0, limit), missingDates }
+}
+
+// ============================================
+// ADMIN ACTION CENTER
+// ============================================
+
+export interface AdminAction {
+  priority: 'high' | 'medium' | 'low'
+  title: string
+  detail: string
+  suggestedStep: string
+}
+
+/**
+ * Deterministic, read-only list of actions an administrator should consider.
+ * Every item is derived from recorded data; nothing here executes a change.
+ */
+export function getAdminActionCenter(range: DateRange): AdminAction[] {
+  const inventory = getInventoryHealth()
+  const restock = getRestockRecommendations()
+  const profit = getProfitSummary(range)
+  const suspicious = getSuspiciousActivity(range)
+  const noSales = getProductsNoSales(range)
+  const actions: AdminAction[] = []
+
+  const critical = restock.filter((r) => r.status === 'Critical')
+  const overstocked = restock.filter((r) => r.status === 'Overstocked')
+
+  if (inventory.outOfStock.length > 0) {
+    actions.push({
+      priority: 'high',
+      title: `Restock ${inventory.outOfStock.length} out-of-stock product(s)`,
+      detail: inventory.outOfStock.slice(0, 6).map((p) => p.name).join(', '),
+      suggestedStep: 'Open Inventory → Restock, or edit the product stock.',
+    })
+  }
+  if (critical.length > 0) {
+    actions.push({
+      priority: 'high',
+      title: `Order ${critical.length} critical product(s) now`,
+      detail: critical.slice(0, 6).map((p) => `${p.name} (${p.currentStock} left, order ${p.recommendedOrderQty})`).join('; '),
+      suggestedStep: 'Open Inventory → Restock to record the purchase.',
+    })
+  }
+  if (inventory.expired.length > 0) {
+    actions.push({
+      priority: 'high',
+      title: `Remove ${inventory.expired.length} expired product(s)`,
+      detail: inventory.expired.slice(0, 6).map((p) => p.name).join(', '),
+      suggestedStep: 'Open Inventory and adjust stock for the expired items.',
+    })
+  }
+  const highSuspicious = suspicious.filter((s) => s.severity === 'high')
+  if (highSuspicious.length > 0) {
+    actions.push({
+      priority: 'high',
+      title: `Review ${highSuspicious.length} unusual transaction(s)`,
+      detail: highSuspicious.slice(0, 4).map((s) => `${s.type}: ${s.description}`).join('; '),
+      suggestedStep: 'Open Sales, inspect the receipts, and ask the staff member for context before drawing conclusions.',
+    })
+  }
+  if (inventory.expiring.length > 0) {
+    actions.push({
+      priority: 'medium',
+      title: `Review ${inventory.expiring.length} product(s) expiring within 7 days`,
+      detail: inventory.expiring.slice(0, 6).map((p) => `${p.name} (${p.daysUntil}d)`).join(', '),
+      suggestedStep: 'Open Discounts to plan a sell-through, or move stock to the front.',
+    })
+  }
+  if (inventory.lowStock.length > 0) {
+    actions.push({
+      priority: 'medium',
+      title: `Restock ${inventory.lowStock.length} low-stock product(s)`,
+      detail: inventory.lowStock.slice(0, 6).map((p) => `${p.name} (${p.stock}/${p.minStock})`).join(', '),
+      suggestedStep: 'Open Inventory → Restock for the items below their minimum.',
+    })
+  }
+  if (profit.productsWithoutCost > 0) {
+    actions.push({
+      priority: 'medium',
+      title: `Add cost prices for ${profit.productsWithoutCost} sold item line(s)`,
+      detail: 'Profit and margin are understated while cost prices are missing.',
+      suggestedStep: 'Open Products and fill in the cost price for those items.',
+    })
+  }
+  if (noSales.length > 0) {
+    actions.push({
+      priority: 'low',
+      title: `${noSales.length} product(s) had no sales this period`,
+      detail: noSales.slice(0, 6).map((p) => `${p.name} (${p.stock} in stock)`).join(', '),
+      suggestedStep: 'Open Discounts or place these products where customers can see them.',
+    })
+  }
+  if (overstocked.length > 0) {
+    actions.push({
+      priority: 'low',
+      title: `${overstocked.length} product(s) are overstocked`,
+      detail: overstocked.slice(0, 6).map((p) => `${p.name} (${p.currentStock} in stock)`).join(', '),
+      suggestedStep: 'Avoid reordering these until stock falls; consider a promotion.',
+    })
+  }
+
+  const order: Record<AdminAction['priority'], number> = { high: 0, medium: 1, low: 2 }
+  return actions.sort((a, b) => order[a.priority] - order[b.priority]).slice(0, 10)
+}

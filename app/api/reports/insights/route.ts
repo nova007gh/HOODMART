@@ -32,6 +32,7 @@ export async function POST(request: Request) {
       `- Transactions: ${report.transactions}; items sold: ${report.items}`,
       `- Average sale: ${money(report.average)}; discounts recorded: ${money(report.discounts)}`,
       `- Best item by quantity: ${report.bestItem ? `${report.bestItem.name} (${report.bestItem.quantity})` : 'No items sold'}`,
+      `- Scope: ${own ? 'your own recorded sales only' : 'store-wide recorded sales'}`,
     ]
     if (/payment|cash|card|mobile/i.test(body.question)) {
       const payments = new Map<string, number>()
@@ -43,8 +44,7 @@ export async function POST(request: Request) {
       lines.push('', '**Latest matching sales**')
       for (const sale of [...sales].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5)) lines.push(`- ${sale.timestamp}: ${money(Number(sale.total))} (${sale.paymentMethod || 'unknown'}), ${sale.userName || 'Unattributed'}.`)
     }
-    if (fullAccess && /staff|cashier|salesperson|sales person|activit|employee|who|performance|analy[sz]/i.test(body.question)) {
-      lines.push('', '**Recorded salesperson sales activity**')
+    if (fullAccess && /staff|cashier|salesperson|sales person|activit|employee|who|performance|analy[sz]/i.test(body.question)) {      lines.push('', '**Recorded salesperson sales activity**')
       for (const person of report.staff) lines.push(`- ${person.name}: ${money(person.revenue)}, ${person.transactions} sales, ${person.items} items. First/last sale: ${person.firstSale} / ${person.lastSale}.`)
       if (!report.staff.length) lines.push('- No recorded sales in this period.')
       // Activity logs describe recorded inventory actions, not attendance or

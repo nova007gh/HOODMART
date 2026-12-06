@@ -3,17 +3,78 @@ import { conversationStore } from './conversation'
 import { canAccessAI, type AIPermission } from './permissions'
 import { checkRateLimit, recordRequest } from './rate-limit'
 import { logAudit } from './audit'
+import { findHelp } from './help'
 import { reportRequest } from '@/lib/reporting/client'
 import type { User } from '@/lib/auth'
 
+/** Questions that belong to the verified, server-side sales report. */
+const SERVER_SALES = /sale|sold|revenue|staff|cashier|salesperson|sales person|employee|activit|summary|performance|analy[sz]|transaction|receipt|invoice|items? sold|how many items|order value|average order|payment|discount|hourly|peak/i
+
+/** Data a cashier/salesgirl must never receive from the assistant. */
+const RESTRICTED_INTENT = /product|inventory|stock|restock|expir|supplier|profit|margin|cost price|customer|gift card|staff|cashier|salesperson|employee|expense|audit|other staff|all staff|everyone|admin/i
+
+/** Sales metrics a cashier/salesgirl may ask about (their own records only). */
+const OWN_SALES_METRIC = /sale|sold|sell|revenue|transaction|receipt|invoice|order|item|payment|discount|average|hourly|peak|total|how much|how many|refund|return/i
+
 export async function askAssistant(question: string, user: User, permissions: AIPermission[], conversationId?: string) {
-  const previous = conversationId ? conversationStore.getMessages(conversationId).slice(-1)[0] : null
-  const followUp = previous?.model === 'verified sales analytics' && /^(who|which|what about|how about|and|by |compare|breakdown)/i.test(question)
-  const needsServer = followUp || ['cashier', 'salesgirl'].includes(user.role) || /sale|sold|revenue|staff|cashier|salesperson|sales person|employee|activit|summary|performance|analy[sz]/i.test(question)
-  if (!needsServer) return { ...processQuestion(question, user, permissions, conversationId), model: 'local' }
   if (!canAccessAI(user.role)) throw new Error('You do not have permission to use Kofi AI.')
+
   const rate = checkRateLimit()
   if (!rate.allowed) throw new Error(rate.reason || 'Please wait before asking another question.')
+
+  // Feature/help questions read no business data, so every allowed role can
+  // ask them without any risk of seeing another person's records.
+  const help = findHelp(question)
+  if (help) {
+    const started = Date.now()
+    recordRequest()
+    const durationMs = Date.now() - started
+    logAudit({
+      timestamp: new Date().toISOString(),
+      user: user.email,
+      role: user.role,
+      question,
+      toolsUsed: ['pos_help'],
+      dateRange: '',
+      status: 'success',
+      durationMs,
+      model: 'help',
+    })
+    if (conversationId) {
+      conversationStore.addMessage({ conversationId, role: 'user', content: question })
+      conversationStore.addMessage({ conversationId, role: 'assistant', content: help.answer, model: 'help' })
+    }
+    return { answer: help.answer, toolResults: [], dateRangeLabel: '', durationMs, model: 'help' }
+  }
+
+  const restricted = user.role === 'cashier' || user.role === 'salesgirl'
+
+  // Hard stop: a sales person asking for store-wide data gets a clear refusal
+  // instead of a sales summary that could look like an answer.
+  if (restricted && !OWN_SALES_METRIC.test(question) && RESTRICTED_INTENT.test(question)) {
+    const message = `Your role (${user.role}) can only ask about your own sales and transactions. Store-wide products, inventory, profit, customers, staff performance and admin actions are restricted to admins and managers.`
+    logAudit({
+      timestamp: new Date().toISOString(),
+      user: user.email,
+      role: user.role,
+      question,
+      toolsUsed: [],
+      dateRange: '',
+      status: 'denied',
+      durationMs: 0,
+      model: 'restricted',
+      error: 'Restricted role requested store-wide data',
+    })
+    return { answer: message, toolResults: [], dateRangeLabel: '', durationMs: 0, model: 'restricted' }
+  }
+
+  const previous = conversationId ? conversationStore.getMessages(conversationId).slice(-1)[0] : null
+  const followUp = previous?.model === 'verified sales analytics' && /^(who|which|what about|how about|and|by |compare|breakdown)/i.test(question)
+  // Cashiers and salesgirls always go through the server, which scopes every
+  // query to their own recorded sales. Local data is never used for them.
+  const needsServer = restricted || followUp || SERVER_SALES.test(question)
+  if (!needsServer) return { ...processQuestion(question, user, permissions, conversationId), model: 'local' }
+
   const started = Date.now()
   const resolved = resolveWithContext(question, conversationId)
   const result = await reportRequest('/api/reports/insights', { method: 'POST', body: JSON.stringify({ question: resolved }) })

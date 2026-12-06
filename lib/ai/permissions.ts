@@ -11,6 +11,7 @@ export type AIPermission =
   | 'ai.view_staff'
   | 'ai.view_suppliers'
   | 'ai.view_expenses'
+  | 'ai.view_admin_actions'
   | 'ai.view_audit_data'
   | 'ai.export_results'
   | 'ai.execute_actions'
@@ -27,6 +28,7 @@ const ROLE_PERMISSIONS: Record<string, AIPermission[]> = {
     'ai.view_staff',
     'ai.view_suppliers',
     'ai.view_expenses',
+    'ai.view_admin_actions',
     'ai.view_audit_data',
     'ai.export_results',
     'ai.execute_actions',
@@ -40,6 +42,7 @@ const ROLE_PERMISSIONS: Record<string, AIPermission[]> = {
     'ai.view_customers',
     'ai.view_customer_contact_details',
     'ai.view_staff',
+    'ai.view_admin_actions',
   ],
   cashier: [
     'ai.use',
@@ -75,6 +78,7 @@ export const PERMISSION_LABELS: Record<AIPermission, string> = {
   'ai.view_staff': 'View Staff Performance',
   'ai.view_suppliers': 'View Supplier Data',
   'ai.view_expenses': 'View Expense Data',
+  'ai.view_admin_actions': 'View Admin Action Suggestions',
   'ai.view_audit_data': 'View Audit Logs',
   'ai.export_results': 'Export AI Results',
   'ai.execute_actions': 'Execute AI Actions',

@@ -47,7 +47,7 @@ export function KofiAIDialog({ onClose }: { onClose: () => void }) {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-sm" aria-live="polite" aria-busy={busy}>
         {!messages.length && <>
           <p className="text-zinc-200">Ask about your business while keeping your screen in view.</p>
-          <div className="flex flex-wrap gap-2">{["My sales today", "Today's best selling item", ...(session?.user.role === 'admin' ? ['Analyze all sales and salesperson activities'] : [])].map(text => <button type="button" key={text} onClick={() => send(text)} className="rounded-lg border border-white/15 bg-black/20 px-2 py-1.5 text-left text-xs text-zinc-100">{text}</button>)}</div>
+          <div className="flex flex-wrap gap-2">{["My sales today", "Today's best selling item", ...(session?.user.role === 'admin' || session?.user.role === 'manager' ? ['What actions should I take today?', 'Analyze all sales and salesperson activities'] : []), 'How do I process a return?', 'What can Kofi AI do?'].map(text => <button type="button" key={text} onClick={() => send(text)} className="rounded-lg border border-white/15 bg-black/20 px-2 py-1.5 text-left text-xs text-zinc-100">{text}</button>)}</div>
           <p className="text-xs text-zinc-400">Sales answers use verified, synced records. Kofi does not change transactions.</p>
         </>}
         {messages.map((message, index) => <p key={index} className={`whitespace-pre-wrap break-words rounded-lg p-2 text-xs leading-relaxed ${message.role === 'user' ? 'ml-6 bg-yellow-500/10 text-yellow-100' : 'bg-black/15 text-zinc-100'}`}>{message.text}</p>)}

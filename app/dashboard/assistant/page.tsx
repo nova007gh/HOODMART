@@ -33,12 +33,13 @@ import toast from 'react-hot-toast'
 
 /** Each suggestion declares the AI permission required to see it, so a sales
  *  person only ever gets sales-related prompts. */
-const SUGGESTED_QUESTIONS: Array<{ q: string; perm: AIPermission }> = [
+const SUGGESTED_QUESTIONS: Array<{ q: string; perm?: AIPermission }> = [
   { q: "What are today's sales?", perm: 'ai.view_sales' },
-  { q: 'How many items did I sell today?', perm: 'ai.view_sales' },
+  { q: 'How many transactions did I process today?', perm: 'ai.view_sales' },
   { q: 'What was my last sale?', perm: 'ai.view_sales' },
   { q: "Show this month's profit", perm: 'ai.view_profit' },
   { q: 'Which products are selling the most?', perm: 'ai.view_products' },
+  { q: 'Which products were updated recently?', perm: 'ai.view_products' },
   { q: 'Which products should I restock?', perm: 'ai.view_inventory' },
   { q: 'Which products should be discounted?', perm: 'ai.view_products' },
   { q: 'Who are my top customers?', perm: 'ai.view_customers' },
@@ -46,7 +47,10 @@ const SUGGESTED_QUESTIONS: Array<{ q: string; perm: AIPermission }> = [
   { q: 'Which store is performing best?', perm: 'ai.view_staff' },
   { q: 'Analyze all sales and salesperson activities', perm: 'ai.view_staff' },
   { q: "Give me today's business summary", perm: 'ai.view_profit' },
-  { q: 'What should I focus on today?', perm: 'ai.view_profit' },
+  { q: 'What actions should I take today?', perm: 'ai.view_admin_actions' },
+  { q: 'How do I process a return?', perm: undefined },
+  { q: 'What can Kofi AI do?', perm: undefined },
+  { q: 'Who can see what data?', perm: undefined },
 ]
 
 interface ChatMessage {
@@ -93,7 +97,7 @@ export default function AssistantPage() {
   }, [messages])
 
   // Only show prompts this role is actually allowed to ask about
-  const visibleSuggestions = SUGGESTED_QUESTIONS.filter((s) => permissions.includes(s.perm))
+  const visibleSuggestions = SUGGESTED_QUESTIONS.filter((s) => !s.perm || permissions.includes(s.perm))
   const isSalesOnly = permissions.length > 0 && !permissions.includes('ai.view_profit')
 
   const loadMessages = (convId: string) => {

@@ -18,6 +18,8 @@ import {
   getBusinessHealthSummary,
   getHourlySales,
   getAverageOrderValue,
+  getRecentProductUpdates,
+  getAdminActionCenter,
 } from './analytics'
 import { hasPermission, AIPermission } from './permissions'
 import { User } from '@/lib/auth'
@@ -246,6 +248,36 @@ const TOOLS: AIToolDef[] = [
       toolName: 'get_average_order_value',
       permission: 'ai.view_sales',
       data: getAverageOrderValue(range),
+    }),
+  },
+  {
+    name: 'get_recent_product_updates',
+    description: 'Get products whose records were created or updated in the selected period',
+    requiredPermission: 'ai.view_products',
+    keywords: [
+      'product update', 'products updated', 'updated product', 'recently updated',
+      'new product', 'added product', 'changed product', 'product changes',
+      'price change', 'what changed', 'recent changes',
+    ],
+    execute: (ctx, range) => ({
+      toolName: 'get_recent_product_updates',
+      permission: 'ai.view_products',
+      data: getRecentProductUpdates(range),
+    }),
+  },
+  {
+    name: 'get_admin_action_center',
+    description: 'Get a prioritized, read-only list of actions an administrator should consider today',
+    requiredPermission: 'ai.view_admin_actions',
+    keywords: [
+      'what should i do', 'what should i focus', 'what needs attention',
+      'needs attention', 'urgent', 'priority', 'priorit', 'action',
+      'actions', 'to do', 'todo', 'task', 'admin action', 'what to fix',
+    ],
+    execute: (ctx, range) => ({
+      toolName: 'get_admin_action_center',
+      permission: 'ai.view_admin_actions',
+      data: getAdminActionCenter(range),
     }),
   },
 ]
