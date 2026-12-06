@@ -32,7 +32,7 @@ export async function getSubscriptionInfo(): Promise<SubscriptionInfo> {
     }
   }
 
-  const storeId = getStoreId()
+  let storeId: string | undefined = getStoreId()
   if (!storeId) {
     // Fallback: resolve the active store from the caller's memberships so the
     // subscription can be verified even when the local session lacks a storeId.
