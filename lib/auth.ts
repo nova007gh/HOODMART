@@ -32,6 +32,17 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())
 }
 
+/** Attach the signed-in user's token so employee routes can verify admin rights. */
+async function authHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  try {
+    const { data } = (await supabase?.auth.getSession()) || { data: { session: null } }
+    const token = data.session?.access_token
+    if (token) headers.Authorization = `Bearer ${token}`
+  } catch {}
+  return headers
+}
+
 function getUsers(): Record<string, StoredUser> {
   if (typeof window === 'undefined') return {}
   try {
@@ -157,7 +168,7 @@ export async function createUser(email: string, password: string, name: string, 
       }
       const res = await fetch(apiUrl('/api/create-employee'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({ email: normalized, password, name, role, permissions, storeId }),
       })
       const data = await res.json().catch(() => ({}))
@@ -202,7 +213,7 @@ export async function updateUser(
       const storeId = session?.storeId || session?.user?.storeId
       const res = await fetch(apiUrl('/api/update-employee'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({ email: normalized, ...updates, newEmail, storeId }),
       })
       const data = await res.json().catch(() => ({}))
@@ -238,7 +249,7 @@ export async function deleteUser(email: string): Promise<{ ok: boolean; error?: 
       const storeId = session?.storeId || session?.user?.storeId
       const res = await fetch(apiUrl('/api/delete-employee'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
         body: JSON.stringify({ email: normalized, storeId }),
       })
       const data = await res.json().catch(() => ({}))

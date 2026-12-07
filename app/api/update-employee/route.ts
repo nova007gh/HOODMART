@@ -1,19 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient, SupabaseClient } from '@supabase/supabase-js'
+import { findUserByEmail, requireStoreAdmin, userBelongsToStore } from '@/lib/server/employee-auth'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-
-async function findUserByEmail(admin: SupabaseClient, email: string) {
-  const target = email.trim().toLowerCase()
-  for (let page = 1; page <= 50; page++) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 })
-    if (error) throw error
-    const found = data.users.find((user) => (user.email || '').toLowerCase() === target)
-    if (found) return found
-    if (data.users.length < 200) break
-  }
-  return null
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -32,15 +20,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
     }
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-    if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json({ error: 'Server not configured for employee updates' }, { status: 500 })
-    }
-
-    const admin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    })
+    const auth = await requireStoreAdmin(req, storeId)
+    if (!auth.ok) return auth.response
+    const { admin, storeId: verifiedStoreId } = auth.ctx
 
     const existing = await findUserByEmail(admin, currentEmail)
     if (!existing) {
@@ -48,6 +30,9 @@ export async function POST(req: NextRequest) {
         { error: 'No login account exists for this email. Delete and re-create the employee to create one.' },
         { status: 404 },
       )
+    }
+    if (!(await userBelongsToStore(admin, existing.id, verifiedStoreId))) {
+      return NextResponse.json({ error: 'That employee does not belong to your store.' }, { status: 403 })
     }
 
     const attributes: Record<string, any> = {}
@@ -76,7 +61,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (storeId && (role || permissions)) {
+    if (role || permissions) {
       const patch: Record<string, any> = {}
       if (role) patch.role = role
       if (permissions) patch.permissions = permissions
@@ -84,14 +69,18 @@ export async function POST(req: NextRequest) {
         .from('store_members')
         .update(patch)
         .eq('user_id', existing.id)
-        .eq('store_id', storeId)
+        .eq('store_id', verifiedStoreId)
       if (error) {
         return NextResponse.json({ error: `Login updated, but store access failed: ${error.message}` }, { status: 400 })
       }
     }
 
-    if (nextEmail && nextEmail !== currentEmail && storeId) {
-      await admin.from('employees').update({ email: nextEmail }).eq('store_id', storeId).eq('email', currentEmail)
+    if (nextEmail && nextEmail !== currentEmail) {
+      await admin
+        .from('employees')
+        .update({ email: nextEmail })
+        .eq('store_id', verifiedStoreId)
+        .eq('email', currentEmail)
     }
 
     return NextResponse.json({ ok: true, userId: existing.id })
