@@ -163,6 +163,16 @@ export default function LoginForm() {
             </form>
 
             <div className="text-center space-y-3">
+              {!isRegister && (
+                <p className="text-xs text-zinc-500">
+                  Staff login: use the exact email and password your store admin created for you.
+                </p>
+              )}
+              {isRegister && (
+                <p className="text-xs text-zinc-500">
+                  Registering creates a new store. Staff accounts are created by the store admin under Employees.
+                </p>
+              )}
               <p className="text-sm text-zinc-400">
                 {isRegister ? 'Already have an account? ' : "Don't have an account? "}
                 <button

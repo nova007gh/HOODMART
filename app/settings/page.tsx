@@ -95,13 +95,14 @@ export default function SettingsPage() {
     toast.success('Settings saved')
   }
 
-  const changePassword = (e: React.FormEvent) => {
+  const changePassword = async (e: React.FormEvent) => {
     e.preventDefault()
     const session = getSession()
     if (!session) return
     if (!newPassword || newPassword.length < 6) return toast.error('Password must be at least 6 characters')
     if (newPassword !== confirmPassword) return toast.error('Passwords do not match')
-    updateUser(session.user.email, { password: newPassword })
+    const changed = await updateUser(session.user.email, { password: newPassword })
+    if (!changed.ok) return toast.error(changed.error || 'Could not change the password')
     setNewPassword('')
     setConfirmPassword('')
     toast.success('Password changed successfully')

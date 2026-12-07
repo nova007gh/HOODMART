@@ -24,6 +24,14 @@ type StoredUser = { password: string; name: string; role: string; permissions?: 
 const SESSION_KEY = 'hoodmart_session'
 const USERS_KEY = 'hoodmart_users'
 
+/**
+ * A login email must have a dot in the domain. This catches the common typo
+ * "name@gmail" (missing .com), which created accounts nobody could sign in to.
+ */
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())
+}
+
 function getUsers(): Record<string, StoredUser> {
   if (typeof window === 'undefined') return {}
   try {
@@ -133,9 +141,10 @@ export async function register(email: string, password: string, name: string, ro
   return { ok: true }
 }
 
-export async function createUser(email: string, password: string, name: string, role: string = 'cashier', permissions: string[] = []): Promise<boolean> {
+export async function createUser(email: string, password: string, name: string, role: string = 'cashier', permissions: string[] = []): Promise<{ ok: boolean; error?: string }> {
   const normalized = email.trim().toLowerCase()
-  if (!normalized || !password) return false
+  if (!normalized || !password) return { ok: false, error: 'Email and password are required' }
+  if (!isValidEmail(normalized)) return { ok: false, error: 'Enter a full email address, e.g. name@gmail.com' }
 
   // If Supabase is configured, create auth user via API route
   if (isSupabaseConfigured()) {
@@ -144,51 +153,108 @@ export async function createUser(email: string, password: string, name: string, 
       const storeId = session?.storeId || session?.user?.storeId
       if (!storeId) {
         console.error('createUser: No storeId in session')
-        return false
+        return { ok: false, error: 'Your session has no store. Sign in again and retry.' }
       }
       const res = await fetch(apiUrl('/api/create-employee'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalized, password, name, role, permissions, storeId }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok || data.error) {
         console.error('createUser API error:', data.error)
-        return false
+        return { ok: false, error: data.error || 'Failed to create the employee account. Please try again.' }
       }
-      return true
-    } catch (err) {
+      return { ok: true }
+    } catch (err: any) {
       console.error('createUser: fetch failed:', err)
-      return false
+      return { ok: false, error: err?.message || 'Could not reach the server. Check your connection and retry.' }
     }
   }
 
   // Fallback: localStorage auth
   const users = getUsers()
-  if (users[normalized]) return false
+  if (users[normalized]) return { ok: false, error: 'An account with this email already exists' }
   users[normalized] = { password, name, role, permissions }
   const saved = saveUsers(users)
   if (!saved) {
     console.error('createUser: saveUsers failed for', normalized)
-    return false
+    return { ok: false, error: 'Could not save the account on this device' }
   }
-  return true
+  return { ok: true }
 }
 
-export function updateUser(email: string, updates: Partial<StoredUser>): boolean {
+export async function updateUser(
+  email: string,
+  updates: Partial<StoredUser> & { newEmail?: string },
+): Promise<{ ok: boolean; error?: string }> {
   const normalized = email.trim().toLowerCase()
+  const newEmail = updates.newEmail?.trim().toLowerCase()
+  if (newEmail && !isValidEmail(newEmail)) {
+    return { ok: false, error: 'Enter a full email address, e.g. name@gmail.com' }
+  }
+
+  // Supabase Auth owns the login password/email. localStorage edits alone never
+  // changed the real password, so admins thought a reset worked when it did not.
+  if (isSupabaseConfigured()) {
+    try {
+      const session = getSession()
+      const storeId = session?.storeId || session?.user?.storeId
+      const res = await fetch(apiUrl('/api/update-employee'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalized, ...updates, newEmail, storeId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.error) {
+        return { ok: false, error: data.error || 'Could not update the employee account.' }
+      }
+      return { ok: true }
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Could not reach the server. Check your connection and retry.' }
+    }
+  }
+
   const users = getUsers()
-  if (!users[normalized]) return false
-  users[normalized] = { ...users[normalized], ...updates }
-  if (updates.password) users[normalized].password = updates.password
-  return saveUsers(users)
+  if (!users[normalized]) return { ok: false, error: 'Account not found on this device' }
+  const next = { ...users[normalized], ...updates } as StoredUser
+  if (updates.password) next.password = updates.password
+  if (newEmail && newEmail !== normalized) {
+    delete users[normalized]
+    users[newEmail] = next
+  } else {
+    users[normalized] = next
+  }
+  if (!saveUsers(users)) return { ok: false, error: 'Could not save the account on this device' }
+  return { ok: true }
 }
 
-export function deleteUser(email: string): void {
+export async function deleteUser(email: string): Promise<{ ok: boolean; error?: string }> {
   const normalized = email.trim().toLowerCase()
+
+  if (isSupabaseConfigured()) {
+    try {
+      const session = getSession()
+      const storeId = session?.storeId || session?.user?.storeId
+      const res = await fetch(apiUrl('/api/delete-employee'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalized, storeId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.error) {
+        return { ok: false, error: data.error || 'Could not remove the employee login.' }
+      }
+      return { ok: true }
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Could not reach the server. Check your connection and retry.' }
+    }
+  }
+
   const users = getUsers()
   delete users[normalized]
   saveUsers(users)
+  return { ok: true }
 }
 
 let lastLoginError: string | null = null
@@ -202,6 +268,11 @@ export async function login(email: string, password: string): Promise<Session | 
   const normalized = email.trim().toLowerCase()
   lastLoginError = null
 
+  // Do not block unusual legacy addresses outright; the auth server decides.
+  // But an address like "name@gmail" is a common typo, so explain it clearly
+  // if the credentials are rejected instead of a bare "invalid password".
+  const emailLooksIncomplete = !isValidEmail(normalized)
+
   // If Supabase is configured, use Supabase Auth
   if (isSupabaseConfigured() && supabase) {
     try {
@@ -210,25 +281,40 @@ export async function login(email: string, password: string): Promise<Session | 
         password,
       })
       if (error || !data.user) {
-        lastLoginError = error?.message || 'Invalid email or password.'
+        lastLoginError = emailLooksIncomplete
+          ? 'That email looks incomplete (missing .com?). Use the exact login email your admin gave you.'
+          : error?.message || 'Invalid email or password.'
         return null
       }
 
-      // Fetch store_id, store name, role, and permissions from store_members
+      // A person can belong to more than one store. Never use .single() here:
+      // it errors on multiple rows and used to fall back to full admin access.
       let storeId: string | undefined
       let storeName: string | undefined
-      let role = 'admin'
-      let permissions: string[] = ['*']
+      let role: string | undefined
+      let permissions: string[] = []
+      let previousStoreId: string | undefined
       try {
-        const { data: memberData } = await supabase
+        const raw = typeof window !== 'undefined' ? localStorage.getItem(SESSION_KEY) : null
+        if (raw) {
+          const previous = JSON.parse(raw) as Session
+          if (previous?.user?.email?.toLowerCase() === normalized) previousStoreId = previous.storeId
+        }
+      } catch {}
+      try {
+        const { data: memberRows } = await supabase
           .from('store_members')
           .select('store_id, role, permissions, stores(name)')
           .eq('user_id', data.user.id)
-          .single()
+          .limit(20)
+        const rows = memberRows || []
+        const memberData =
+          rows.find((row: any) => previousStoreId && row.store_id === previousStoreId) ||
+          rows[0]
         if (memberData) {
           storeId = memberData.store_id
           storeName = (memberData as any)?.stores?.name
-          role = memberData.role || 'admin'
+          role = memberData.role || undefined
           const perms = memberData.permissions
           if (Array.isArray(perms)) {
             permissions = perms
@@ -242,19 +328,54 @@ export async function login(email: string, password: string): Promise<Session | 
       let personName: string | undefined
       let avatar: string | undefined
       let phone: string | undefined
+      let employeeRole: string | undefined
+      let deactivated = false
       try {
-        const { data: empRows } = await supabase
+        let empQuery = supabase
           .from('employees')
-          .select('name, avatar, phone')
+          .select('name, avatar, phone, role, deleted')
           .eq('email', normalized)
           .limit(1)
+        if (storeId) empQuery = empQuery.eq('store_id', storeId)
+        const { data: empRows } = await empQuery
         const emp = empRows?.[0] as any
         if (emp) {
           personName = emp.name || undefined
           avatar = emp.avatar || undefined
           phone = emp.phone || undefined
+          employeeRole = emp.role || undefined
+          deactivated = emp.deleted === true
         }
       } catch {}
+
+      // A deactivated employee must not be able to keep using the POS.
+      if (deactivated) {
+        try { await supabase.auth.signOut() } catch {}
+        lastLoginError = 'This account has been deactivated. Ask your store admin to activate it.'
+        return null
+      }
+
+      // Only the real store owner may sign in without a store membership.
+      if (!storeId) {
+        try {
+          const { data: owned } = await supabase
+            .from('stores')
+            .select('id')
+            .eq('owner_email', normalized)
+            .limit(1)
+          if (owned && owned.length) {
+            role = 'admin'
+            storeId = owned[0].id
+          }
+        } catch {}
+      }
+      if (!role && employeeRole) role = employeeRole
+      if (!role && storeId) role = 'cashier'
+      if (!role || !storeId) {
+        try { await supabase.auth.signOut() } catch {}
+        lastLoginError = 'This login is not linked to a store. Ask your store admin to add you.'
+        return null
+      }
 
       // Fall back to permissions implied by the role when none are stored
       if (!permissions.length) permissions = defaultPermissionsForRole(role)

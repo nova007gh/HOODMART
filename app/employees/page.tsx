@@ -96,38 +96,45 @@ export default function EmployeesPage() {
     e.preventDefault()
     if (!form.name) return toast.error('Name is required')
     if (!form.email) return toast.error('Email is required')
+    const normalizedEmail = form.email.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)) {
+      return toast.error('Enter a full email address, e.g. name@gmail.com')
+    }
 
     if (editId) {
       if (!editEmail) return
-      store.updateEmployee(editId, {
-        name: form.name,
-        username: form.username,
-        email: form.email,
-        phone: form.phone,
-        role: form.role,
-        permissions: form.permissions,
-      })
-      updateUser(editEmail, {
+      const account = await updateUser(editEmail, {
         name: form.name,
         role: form.role,
         permissions: form.permissions,
         password: form.password || undefined,
+        newEmail: normalizedEmail !== editEmail ? normalizedEmail : undefined,
       })
-      toast.success('Employee updated')
-    } else {
-      if (!form.password) return toast.error('Password is required for new employee')
-      const created = await createUser(form.email, form.password, form.name, form.role, form.permissions)
-      if (!created) return toast.error('Failed to create employee account. That email may already be registered.')
-      store.addEmployee({
+      if (!account.ok) return toast.error(account.error || 'Could not update the employee login')
+      store.updateEmployee(editId, {
         name: form.name,
         username: form.username,
-        email: form.email,
+        email: normalizedEmail,
         phone: form.phone,
         role: form.role,
         permissions: form.permissions,
       })
-      setCreatedCreds({ email: form.email.trim().toLowerCase(), password: form.password, name: form.name })
-      toast.success(`Employee created! Login with ${form.email.trim().toLowerCase()}`)
+      toast.success(form.password ? 'Employee updated and password reset' : 'Employee updated')
+    } else {
+      if (!form.password) return toast.error('Password is required for new employee')
+      if (form.password.length < 6) return toast.error('Password must be at least 6 characters')
+      const created = await createUser(normalizedEmail, form.password, form.name, form.role, form.permissions)
+      if (!created.ok) return toast.error(created.error || 'Failed to create employee account')
+      store.addEmployee({
+        name: form.name,
+        username: form.username,
+        email: normalizedEmail,
+        phone: form.phone,
+        role: form.role,
+        permissions: form.permissions,
+      })
+      setCreatedCreds({ email: normalizedEmail, password: form.password, name: form.name })
+      toast.success(`Employee created! Login with ${normalizedEmail}`)
     }
 
     setForm(emptyForm)
@@ -157,9 +164,13 @@ export default function EmployeesPage() {
     setForm(emptyForm)
   }
 
-  const remove = (emp: Employee) => {
+  const remove = async (emp: Employee) => {
+    if (!confirm(`Remove ${emp.name}? Their login will stop working.`)) return
+    if (emp.email) {
+      const removed = await deleteUser(emp.email)
+      if (!removed.ok) return toast.error(removed.error || 'Could not remove the employee login')
+    }
     store.deleteEmployee(emp.id)
-    if (emp.email) deleteUser(emp.email)
     setEmployees(store.getEmployees())
     toast.success('Employee removed')
   }
