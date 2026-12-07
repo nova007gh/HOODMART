@@ -202,21 +202,35 @@ export async function login(email: string, password: string): Promise<Session | 
       })
       if (error || !data.user) return null
 
-      // Fetch store_id, store name, role, and permissions from store_members
+      // Fetch store_id, store name, role, and permissions from store_members.
+      // A person can belong to more than one store, so never use .single() here:
+      // it errors on multiple rows and used to fall back to full admin access.
       let storeId: string | undefined
       let storeName: string | undefined
-      let role = 'admin'
-      let permissions: string[] = ['*']
+      let role: string | undefined
+      let permissions: string[] = []
+      let previousStoreId: string | undefined
       try {
-        const { data: memberData } = await supabase
+        const raw = typeof window !== 'undefined' ? localStorage.getItem(SESSION_KEY) : null
+        if (raw) {
+          const previous = JSON.parse(raw) as Session
+          if (previous?.user?.email?.toLowerCase() === normalized) previousStoreId = previous.storeId
+        }
+      } catch {}
+      try {
+        const { data: memberRows } = await supabase
           .from('store_members')
           .select('store_id, role, permissions, stores(name)')
           .eq('user_id', data.user.id)
-          .single()
+          .limit(20)
+        const rows = memberRows || []
+        const memberData =
+          rows.find((row: any) => previousStoreId && row.store_id === previousStoreId) ||
+          rows[0]
         if (memberData) {
           storeId = memberData.store_id
           storeName = (memberData as any)?.stores?.name
-          role = memberData.role || 'admin'
+          role = memberData.role || undefined
           const perms = memberData.permissions
           if (Array.isArray(perms)) {
             permissions = perms
@@ -230,10 +244,11 @@ export async function login(email: string, password: string): Promise<Session | 
       let personName: string | undefined
       let avatar: string | undefined
       let phone: string | undefined
+      let employeeRole: string | undefined
       try {
         const { data: empRows } = await supabase
           .from('employees')
-          .select('name, avatar, phone')
+          .select('name, avatar, phone, role')
           .eq('email', normalized)
           .limit(1)
         const emp = empRows?.[0] as any
@@ -241,8 +256,27 @@ export async function login(email: string, password: string): Promise<Session | 
           personName = emp.name || undefined
           avatar = emp.avatar || undefined
           phone = emp.phone || undefined
+          employeeRole = emp.role || undefined
         }
       } catch {}
+
+      // Fall back to the employee record, then to the store owner, and only
+      // then to least privilege. Never grant admin just because a lookup failed.
+      if (!role && employeeRole) role = employeeRole
+      if (!role) {
+        try {
+          const { data: owned } = await supabase
+            .from('stores')
+            .select('id')
+            .eq('owner_email', normalized)
+            .limit(1)
+          if (owned && owned.length) {
+            role = 'admin'
+            storeId = storeId || owned[0].id
+          }
+        } catch {}
+      }
+      if (!role) role = 'cashier'
 
       // Fall back to permissions implied by the role when none are stored
       if (!permissions.length) permissions = defaultPermissionsForRole(role)
