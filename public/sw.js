@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hoodmart-v2.5.3';
+const CACHE_NAME = 'hoodmart-v2.5.4';
 const urlsToCache = [
   '/pos/',
   '/pos/login',
@@ -35,7 +35,10 @@ self.addEventListener('install', (event) => {
  * the database had hundreds more. Any path containing /api/ is network-only.
  */
 function isApiRequest(url) {
-  return url.pathname.includes('/api/');
+  // /supabase/* is the auth + REST backend. Caching those GETs froze logins and
+  // data snapshots (for example an employee kept reading an old "deactivated"
+  // flag). Treat it exactly like /pos/api/*.
+  return url.pathname.includes('/api/') || url.pathname.startsWith('/supabase/');
 }
 
 self.addEventListener('fetch', (event) => {
@@ -76,7 +79,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static assets (images, icons, fonts).
+  // Cache-first ONLY for real static assets. Anything else (JSON, RSC, auth,
+  // sync) must go straight to the network, never into the cache.
+  const staticDestinations = ['image', 'style', 'font', 'manifest'];
+  if (!staticDestinations.includes(event.request.destination)) return;
+
   event.respondWith(
     caches.match(event.request)
       .then((response) => {
