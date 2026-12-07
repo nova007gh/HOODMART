@@ -51,7 +51,7 @@ const TOOLS: AIToolDef[] = [
     name: 'get_sales_summary',
     description: 'Get sales summary for a date range including gross, net, discounts, and transaction count',
     requiredPermission: 'ai.view_sales',
-    keywords: ['sales', 'sold', 'revenue', 'today', 'yesterday', 'month', 'week', 'how much', 'how many', 'total'],
+    keywords: ['sales', 'sold', 'revenue'],
     execute: (ctx, range) => ({
       toolName: 'get_sales_summary',
       permission: 'ai.view_sales',
@@ -177,7 +177,7 @@ const TOOLS: AIToolDef[] = [
     name: 'get_store_performance',
     description: 'Get performance breakdown by store/branch',
     requiredPermission: 'ai.view_sales',
-    keywords: ['store', 'branch', 'which store', 'best store', 'performing best'],
+    keywords: ['which store', 'best store', 'store performing', 'branch performance', 'compare stores', 'which branch', 'best branch', 'per branch'],
     execute: (ctx, range) => ({
       toolName: 'get_store_performance',
       permission: 'ai.view_sales',
@@ -199,7 +199,7 @@ const TOOLS: AIToolDef[] = [
     name: 'get_payment_method_breakdown',
     description: 'Get breakdown of sales by payment method',
     requiredPermission: 'ai.view_sales',
-    keywords: ['payment method', 'cash', 'card', 'mobile money', 'payment'],
+    keywords: ['payment method', 'payment methods', 'mobile money', 'cash payment', 'cash payments', 'card payment', 'card payments', 'by payment'],
     execute: (ctx, range) => ({
       toolName: 'get_payment_method_breakdown',
       permission: 'ai.view_sales',
@@ -210,7 +210,7 @@ const TOOLS: AIToolDef[] = [
     name: 'get_suspicious_activity',
     description: 'Detect unusual business activity that may require review',
     requiredPermission: 'ai.view_sales',
-    keywords: ['suspicious', 'unusual', 'anomaly', 'refund', 'fraud', 'review'],
+    keywords: ['suspicious', 'unusual activity', 'unusual transaction', 'unusual transactions', 'anomaly', 'anomalies', 'refund', 'fraud'],
     execute: (ctx, range) => ({
       toolName: 'get_suspicious_activity',
       permission: 'ai.view_sales',
@@ -221,7 +221,7 @@ const TOOLS: AIToolDef[] = [
     name: 'get_business_health_summary',
     description: 'Get comprehensive business health summary with key metrics and recommendations',
     requiredPermission: 'ai.view_sales',
-    keywords: ['summary', 'health', 'overview', 'focus', 'today\'s business', 'business summary', 'what should i'],
+    keywords: ['summary', 'health', 'overview', 'business summary', 'business health', 'how is business', 'how is my business'],
     execute: (ctx, range) => ({
       toolName: 'get_business_health_summary',
       permission: 'ai.view_sales',
@@ -232,7 +232,7 @@ const TOOLS: AIToolDef[] = [
     name: 'get_hourly_sales',
     description: 'Get hourly sales distribution for the selected period',
     requiredPermission: 'ai.view_sales',
-    keywords: ['hourly', 'time of day', 'peak hours', 'busy hours', 'when'],
+    keywords: ['hourly', 'time of day', 'peak hours', 'busy hours', 'busiest hours', 'sales by hour'],
     execute: (ctx, range) => ({
       toolName: 'get_hourly_sales',
       permission: 'ai.view_sales',
@@ -282,6 +282,19 @@ const TOOLS: AIToolDef[] = [
   },
 ]
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Single words must match as whole words ("cash" must not match "cashier"),
+ * while phrases match as substrings.
+ */
+function keywordMatches(question: string, keyword: string): boolean {
+  if (keyword.includes(' ')) return question.includes(keyword)
+  return new RegExp(`(^|[^a-z0-9])${escapeRegExp(keyword)}([^a-z0-9]|$)`, 'i').test(question)
+}
+
 export function selectTools(question: string, ctx: AIToolContext): AIToolDef[] {
   const lower = question.toLowerCase()
   const selected: AIToolDef[] = []
@@ -289,7 +302,7 @@ export function selectTools(question: string, ctx: AIToolContext): AIToolDef[] {
 
   for (const tool of TOOLS) {
     if (!ctx.permissions.includes(tool.requiredPermission)) continue
-    const matched = tool.keywords.some((kw) => lower.includes(kw))
+    const matched = tool.keywords.some((kw) => keywordMatches(lower, kw))
     if (matched && !selectedNames.has(tool.name)) {
       selected.push(tool)
       selectedNames.add(tool.name)
