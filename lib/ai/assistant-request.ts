@@ -91,7 +91,14 @@ export async function askAssistant(question: string, user: User, permissions: AI
   }
 
   const previous = conversationId ? conversationStore.getMessages(conversationId).slice(-1)[0] : null
-  const followUp = previous?.model === 'verified sales analytics' && /^(who|which|what about|how about|and|by |compare|breakdown)/i.test(question)
+  // Only inherit the previous sales period when the question is clearly about
+  // the same subject. "Which products were updated recently?" starts with
+  // "which" but is a new product question, not a sales follow-up.
+  const SUBJECT_CHANGE = /product|stock|inventory|restock|expir|customer|gift card|supplier|expense|profit|margin|action|attention|health|overview/i
+  const followUp =
+    previous?.model === 'verified sales analytics' &&
+    /^(who|which|what about|how about|and|by |compare|breakdown)/i.test(question) &&
+    !SUBJECT_CHANGE.test(question)
   // Cashiers and salesgirls always go through the server, which scopes every
   // query to their own recorded sales. Local data is never used for them.
   const needsServer = restricted || followUp || SERVER_SALES.test(question)
