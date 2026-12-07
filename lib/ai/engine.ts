@@ -45,13 +45,19 @@ export function resolveWithContext(question: string, conversationId?: string): s
         if (prevLower.includes(kw)) {
           // Check if the follow-up is a contextual question
           const lower = question.toLowerCase()
+          const followUpStart = /^(and|also|what about|how about|then|now|same|those|that)\b/.test(lower)
+          const globalScope = /\b(all|overall|entire|everything|analy[sz]e)\b/.test(lower)
+          const refersBack = /\b(who|which)\b/.test(lower) && !globalScope
           const isFollowUp =
-            lower.includes('who') || lower.includes('sold by') ||
-            lower.includes('by who') || lower.includes('which') ||
-            lower.includes('what about') || lower.includes('how about') ||
-            lower.includes('and') || lower.includes('breakdown') ||
-            lower.includes('by staff') || lower.includes('by cashier') ||
-            lower.includes('by payment') || lower.includes('by category') ||
+            followUpStart ||
+            refersBack ||
+            lower.includes('sold by') ||
+            lower.includes('by who') ||
+            lower.includes('breakdown') ||
+            lower.includes('by staff') ||
+            lower.includes('by cashier') ||
+            lower.includes('by payment') ||
+            lower.includes('by category') ||
             lower.length < 20 // short questions are likely follow-ups
           if (isFollowUp) {
             return `${kw} ${question}`
