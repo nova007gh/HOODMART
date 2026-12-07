@@ -14,8 +14,11 @@ const SERVER_SALES = /sale|sold|revenue|staff|cashier|salesperson|sales person|e
 /** Data a cashier/salesgirl must never receive from the assistant. */
 const RESTRICTED_INTENT = /product|inventory|stock|restock|expir|supplier|profit|margin|cost price|customer|gift card|staff|cashier|salesperson|employee|expense|audit|other staff|all staff|everyone|admin/i
 
-/** Explicit sales nouns. A cashier may ask about these; they are scoped to their own records. */
-const SALES_NOUN = /sale|sold|sell|revenue|transaction|receipt|invoice|order|payment|discount|refund|return/i
+/** The person is asking about themselves. */
+const OWN_SCOPE = /\b(i|me|my|mine|myself)\b/i
+
+/** The question points at other people or the whole store, not the asker. */
+const OTHER_SCOPE = /\b(all|every|everyone|other|others|each|staff|cashier|salesperson|sales person|salesgirl|employee|team|store|shop|branch|who|they|them|their|anyone|someone)\b/i
 
 /**
  * Refresh only the local tables an answer needs. `pullTable` is incremental
@@ -67,8 +70,10 @@ export async function askAssistant(question: string, user: User, permissions: AI
   const restricted = user.role === 'cashier' || user.role === 'salesgirl'
 
   // Hard stop: a sales person asking for store-wide data gets a clear refusal
-  // instead of a sales summary that could look like an answer.
-  if (restricted && RESTRICTED_INTENT.test(question) && !SALES_NOUN.test(question)) {
+  // instead of a sales summary that could look like an answer. A sales noun
+  // alone is not enough: "all staff sales" is still someone else's data.
+  const otherPeopleOrStore = OTHER_SCOPE.test(question) && !OWN_SCOPE.test(question)
+  if (restricted && (otherPeopleOrStore || RESTRICTED_INTENT.test(question))) {
     const message = `Your role (${user.role}) can only ask about your own sales and transactions. Store-wide products, inventory, profit, customers, staff performance and admin actions are restricted to admins and managers.`
     logAudit({
       timestamp: new Date().toISOString(),
