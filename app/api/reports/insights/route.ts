@@ -53,7 +53,11 @@ export async function POST(request: Request) {
     }
     if (fullAccess && (personName || /staff|cashier|salesperson|sales person|activit|employee|who|performance|analy[sz]|did .* do/i.test(body.question))) {
       lines.push('', '**Recorded salesperson sales activity**')
-      for (const person of report.staff) lines.push(`- ${person.name}: ${money(person.revenue)}, ${person.transactions} sales, ${person.items} items. First/last sale: ${person.firstSale} / ${person.lastSale}.`)
+      for (const person of report.staff) {
+        const sameName = report.staff.filter((p) => p.name === person.name)
+        const label = sameName.length > 1 && person.email ? `${person.name} (${person.email.split('@')[0]})` : person.name
+        lines.push(`- ${label}: ${money(person.revenue)}, ${person.transactions} sales, ${person.items} items. First/last sale: ${person.firstSale} / ${person.lastSale}.`)
+      }
       if (!report.staff.length) lines.push('- No recorded sales in this period.')
       // Activity logs describe recorded inventory actions, not attendance or
       // evidence of wrongdoing. Paginate completely; never invent staff actions.

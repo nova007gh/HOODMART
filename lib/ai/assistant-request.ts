@@ -4,7 +4,7 @@ import { canAccessAI, type AIPermission } from './permissions'
 import { checkRateLimit, recordRequest } from './rate-limit'
 import { logAudit } from './audit'
 import { findHelp } from './help'
-import { ensureFreshData } from '@/lib/fresh-data'
+import { pullTable } from '@/lib/fresh-data'
 import { reportRequest } from '@/lib/reporting/client'
 import type { User } from '@/lib/auth'
 
@@ -16,6 +16,22 @@ const RESTRICTED_INTENT = /product|inventory|stock|restock|expir|supplier|profit
 
 /** Explicit sales nouns. A cashier may ask about these; they are scoped to their own records. */
 const SALES_NOUN = /sale|sold|sell|revenue|transaction|receipt|invoice|order|payment|discount|refund|return/i
+
+/**
+ * Refresh only the local tables an answer needs. `pullTable` is incremental
+ * and throttled, so this is cheap after the first pull on a device.
+ */
+async function refreshLocalData(question: string) {
+  const q = question.toLowerCase()
+  const tables = new Set<string>()
+  if (/product|stock|inventory|restock|expir|discount|price|supplier|profit|margin|cost|action|attention|priority|overview|health|summary/.test(q)) tables.add('products')
+  if (/sale|sold|revenue|profit|staff|cashier|salesperson|employee|performance|action|attention|summary|transaction|payment|hourly|peak|overview|health|customer|gift|store|branch|performing/.test(q)) tables.add('sales')
+  if (/customer|gift|buy|spend/.test(q)) tables.add('customers')
+  if (/branch|store|location/.test(q)) tables.add('branches')
+  if (/staff|cashier|salesperson|employee/.test(q)) tables.add('employees')
+  if (tables.size === 0) tables.add('products')
+  await Promise.all(Array.from(tables).map((table) => pullTable(table).catch(() => null)))
+}
 
 export async function askAssistant(question: string, user: User, permissions: AIPermission[], conversationId?: string) {
   if (!canAccessAI(user.role)) throw new Error('You do not have permission to use Kofi AI.')
@@ -76,8 +92,9 @@ export async function askAssistant(question: string, user: User, permissions: AI
   const needsServer = restricted || followUp || SERVER_SALES.test(question)
   if (!needsServer) {
     // Product, inventory, customer and staff questions are answered from the
-    // synced local copy, so refresh it first instead of trusting a stale cache.
-    await ensureFreshData().catch(() => {})
+    // synced local copy. Refresh only the tables this question needs, so the
+    // first answer is not delayed by pulling every table.
+    await refreshLocalData(question)
     return { ...processQuestion(question, user, permissions, conversationId), model: 'local' }
   }
 
