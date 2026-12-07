@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { getSession } from '@/lib/auth'
 import { askAssistant } from '@/lib/ai/assistant-request'
 import { getPermissions } from '@/lib/ai/permissions'
+import { AiMarkdown } from '@/components/ai-markdown'
 import { Brain, Send, X, Loader2, Sparkles } from 'lucide-react'
 
 interface ChatMsg {
@@ -104,8 +105,10 @@ export function POSAIAssistant() {
                     <Loader2 className="h-3 w-3 animate-spin text-yellow-500" />
                     <span className="text-xs">Checking today's sales...</span>
                   </div>
-                ) : (
+                ) : msg.role === 'user' ? (
                   <div className="whitespace-pre-line">{msg.content}</div>
+                ) : (
+                  <AiMarkdown content={msg.content} compact />
                 )}
               </div>
             </div>

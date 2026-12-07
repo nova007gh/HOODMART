@@ -4,6 +4,7 @@ import { canAccessAI, type AIPermission } from './permissions'
 import { checkRateLimit, recordRequest } from './rate-limit'
 import { logAudit } from './audit'
 import { findHelp } from './help'
+import { ensureFreshData } from '@/lib/fresh-data'
 import { reportRequest } from '@/lib/reporting/client'
 import type { User } from '@/lib/auth'
 
@@ -13,8 +14,8 @@ const SERVER_SALES = /sale|sold|revenue|staff|cashier|salesperson|sales person|e
 /** Data a cashier/salesgirl must never receive from the assistant. */
 const RESTRICTED_INTENT = /product|inventory|stock|restock|expir|supplier|profit|margin|cost price|customer|gift card|staff|cashier|salesperson|employee|expense|audit|other staff|all staff|everyone|admin/i
 
-/** Sales metrics a cashier/salesgirl may ask about (their own records only). */
-const OWN_SALES_METRIC = /sale|sold|sell|revenue|transaction|receipt|invoice|order|item|payment|discount|average|hourly|peak|total|how much|how many|refund|return/i
+/** Explicit sales nouns. A cashier may ask about these; they are scoped to their own records. */
+const SALES_NOUN = /sale|sold|sell|revenue|transaction|receipt|invoice|order|payment|discount|refund|return/i
 
 export async function askAssistant(question: string, user: User, permissions: AIPermission[], conversationId?: string) {
   if (!canAccessAI(user.role)) throw new Error('You do not have permission to use Kofi AI.')
@@ -51,7 +52,7 @@ export async function askAssistant(question: string, user: User, permissions: AI
 
   // Hard stop: a sales person asking for store-wide data gets a clear refusal
   // instead of a sales summary that could look like an answer.
-  if (restricted && !OWN_SALES_METRIC.test(question) && RESTRICTED_INTENT.test(question)) {
+  if (restricted && RESTRICTED_INTENT.test(question) && !SALES_NOUN.test(question)) {
     const message = `Your role (${user.role}) can only ask about your own sales and transactions. Store-wide products, inventory, profit, customers, staff performance and admin actions are restricted to admins and managers.`
     logAudit({
       timestamp: new Date().toISOString(),
@@ -73,7 +74,12 @@ export async function askAssistant(question: string, user: User, permissions: AI
   // Cashiers and salesgirls always go through the server, which scopes every
   // query to their own recorded sales. Local data is never used for them.
   const needsServer = restricted || followUp || SERVER_SALES.test(question)
-  if (!needsServer) return { ...processQuestion(question, user, permissions, conversationId), model: 'local' }
+  if (!needsServer) {
+    // Product, inventory, customer and staff questions are answered from the
+    // synced local copy, so refresh it first instead of trusting a stale cache.
+    await ensureFreshData().catch(() => {})
+    return { ...processQuestion(question, user, permissions, conversationId), model: 'local' }
+  }
 
   const started = Date.now()
   const resolved = resolveWithContext(question, conversationId)

@@ -233,7 +233,7 @@ export const store = {
   setProducts: (v: Product[]) => set(KEYS.PRODUCTS, v),
   addProduct: (p: Omit<Product, 'id'>) => {
     const products = store.getProducts()
-    const product = { ...p, id: uuid() } as Product
+    const product = { ...p, id: uuid(), updated_at: new Date().toISOString() } as Product
     products.push(product)
     store.setProducts(products)
     sync.pushLocalChange('products', product)

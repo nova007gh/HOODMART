@@ -102,6 +102,7 @@ export function hasDateKeyword(question: string): boolean {
     lower.includes('this year') ||
     lower.includes('last year') ||
     lower.includes('past ') ||
+    lower.includes('recent') ||
     lower.includes('last 7') ||
     lower.includes('last 30') ||
     /(\d{1,2})(?:st|nd|rd|th)?\s+(\w+)/.test(lower) ||
@@ -172,6 +173,12 @@ export function parseDateRange(question: string): DateRange {
     return { start, end: endOfDay(now), label: `Past ${days} days` }
   }
 
+  if (lower.includes('recently') || lower.includes('recent ')) {
+    const start = new Date(today)
+    start.setDate(start.getDate() - 6)
+    return { start, end: endOfDay(now), label: 'Past 7 days' }
+  }
+
   if (lower.includes('past 7 days') || lower.includes('last 7 days')) {
     const start = new Date(today)
     start.setDate(start.getDate() - 6)
@@ -193,6 +200,7 @@ export function parseDateRange(question: string): DateRange {
 }
 
 export function formatRangeLabel(range: DateRange): string {
+  if (range.label === 'All time') return 'All time'
   const opts: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' }
   const startStr = range.start.toLocaleDateString('en-GH', opts)
   const endStr = range.end.toLocaleDateString('en-GH', opts)

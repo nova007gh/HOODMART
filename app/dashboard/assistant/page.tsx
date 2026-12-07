@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { AuthGuard } from '@/components/auth-guard'
+import { AiMarkdown } from '@/components/ai-markdown'
 import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -35,8 +36,8 @@ import toast from 'react-hot-toast'
  *  person only ever gets sales-related prompts. */
 const SUGGESTED_QUESTIONS: Array<{ q: string; perm?: AIPermission }> = [
   { q: "What are today's sales?", perm: 'ai.view_sales' },
-  { q: 'How many transactions did I process today?', perm: 'ai.view_sales' },
-  { q: 'What was my last sale?', perm: 'ai.view_sales' },
+  { q: 'How many transactions today?', perm: 'ai.view_sales' },
+  { q: 'What was the last sale?', perm: 'ai.view_sales' },
   { q: "Show this month's profit", perm: 'ai.view_profit' },
   { q: 'Which products are selling the most?', perm: 'ai.view_products' },
   { q: 'Which products were updated recently?', perm: 'ai.view_products' },
@@ -367,7 +368,7 @@ export default function AssistantPage() {
                           ) : (
                             <>
                               <div className="prose prose-invert prose-sm max-w-none">
-                                <MarkdownContent content={msg.content} />
+                                <AiMarkdown content={msg.content} />
                               </div>
 
                               {msg.toolCalls && msg.toolCalls.length > 0 && (
@@ -471,32 +472,4 @@ export default function AssistantPage() {
   )
 }
 
-function MarkdownContent({ content }: { content: string }) {
-  const lines = content.split('\n')
-  const elements: React.ReactNode[] = []
 
-  lines.forEach((line, i) => {
-    if (line.startsWith('**') && line.endsWith('**')) {
-      elements.push(<p key={i} className="font-bold text-yellow-500 mt-2 mb-1 text-sm sm:text-base">{line.slice(2, -2)}</p>)
-    } else if (line.startsWith('- ')) {
-      elements.push(<p key={i} className="text-xs sm:text-sm text-zinc-300 ml-4 mb-0.5">• {line.slice(2)}</p>)
-    } else if (line.startsWith('  ')) {
-      elements.push(<p key={i} className="text-xs text-zinc-400 ml-8 mb-0.5">{line.trim()}</p>)
-    } else if (line.match(/^\d+\.\s/)) {
-      elements.push(<p key={i} className="text-xs sm:text-sm text-zinc-300 ml-4 mb-0.5">{line}</p>)
-    } else if (line.trim() === '') {
-      elements.push(<div key={i} className="h-2" />)
-    } else {
-      const parts = line.split(/(\*\*[^*]+\*\*)/g)
-      const rendered = parts.map((part, j) => {
-        if (part.startsWith('**') && part.endsWith('**')) {
-          return <strong key={j} className="text-yellow-400">{part.slice(2, -2)}</strong>
-        }
-        return <span key={j}>{part}</span>
-      })
-      elements.push(<p key={i} className="text-xs sm:text-sm text-zinc-200 mb-1">{rendered}</p>)
-    }
-  })
-
-  return <>{elements}</>
-}

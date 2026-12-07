@@ -14,6 +14,12 @@ export interface HelpTopic {
 
 const HOW_TO = /(^|\b)(how (do|can|should|would) i|how to|where (do|can|should) i|what is|what are|explain|help|guide|tutorial|walk me|show me how|can i|is there a way|tell me about)\b/i
 
+/** Phrasings that are unambiguously asking for instructions, not a data value. */
+const STRONG_HOW_TO = /(^|\b)(how (do|can|should|would) i|how to|where (do|can|should) i|explain|walk me|show me how|tutorial|guide|help me)\b/i
+
+/** Phrasings that ask for a recorded number, so a how-to answer would be wrong. */
+const DATA_INTENT = /(how much|how many|total|value|today|yesterday|this week|this month|last week|last month|this year|last year|\bmy\b|\bour\b|revenue|profit|sales|transactions|sold|low stock|out of stock|expiring|top customer|best selling)/i
+
 const TOPICS: HelpTopic[] = [
   {
     id: 'capabilities',
@@ -396,6 +402,10 @@ export function findHelp(question: string): { id: string; answer: string } | nul
   if (/(what can you do|what can kofi|who are you|what do you do|what can i ask|sample questions|example questions)/.test(q)) {
     return { id: 'capabilities', answer: TOPICS[0].answer }
   }
+
+  // A question that asks for a recorded number is a data question even when it
+  // starts with "what is" or "can I". Only explicit how-to phrasing wins.
+  if (DATA_INTENT.test(q) && !STRONG_HOW_TO.test(q)) return null
 
   const isHowTo = HOW_TO.test(q)
   let best: { topic: HelpTopic; score: number } | null = null

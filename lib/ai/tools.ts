@@ -296,6 +296,20 @@ export function selectTools(question: string, ctx: AIToolContext): AIToolDef[] {
     }
   }
 
+  // "Which products were updated recently?" and similar phrasings do not match
+  // a single fixed keyword, so detect the intent from the word combination.
+  if (
+    /(product|products)/.test(lower) &&
+    /(updated|changed|added|created|new|recent)/.test(lower) &&
+    !selectedNames.has('get_recent_product_updates')
+  ) {
+    const updateTool = TOOLS.find((t) => t.name === 'get_recent_product_updates')
+    if (updateTool && ctx.permissions.includes(updateTool.requiredPermission)) {
+      selected.push(updateTool)
+      selectedNames.add(updateTool.name)
+    }
+  }
+
   if (selected.length === 0) {
     const summaryTool = TOOLS.find((t) => t.name === 'get_business_health_summary')
     if (summaryTool && ctx.permissions.includes(summaryTool.requiredPermission)) {

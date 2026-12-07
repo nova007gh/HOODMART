@@ -18,21 +18,28 @@ export async function POST(request: Request) {
     let sales = await readSales(ctx.db, ctx.storeId, range.start.toISOString(), end, own ? ctx.email : undefined)
     // An exact recorded salesperson name/email can narrow an administrator's
     // question; never infer identity from partial names or attribute anonymous sales.
+    let personEmail: string | null = null
+    let personName: string | null = null
     if (!own) {
       const names = new Map(sales.filter(s => s.userEmail).map(s => [s.userEmail!.toLowerCase(), s.userName || s.userEmail!]))
       const question = body.question.toLowerCase()
       const matched = Array.from(names).filter(([email, name]) => question.includes(email) || (name.length >= 5 && question.includes(name.toLowerCase())))
-      if (matched.length === 1) sales = sales.filter(s => s.userEmail?.toLowerCase() === matched[0][0])
+      if (matched.length === 1) {
+        personEmail = matched[0][0]
+        personName = matched[0][1]
+        sales = sales.filter(s => s.userEmail?.toLowerCase() === personEmail)
+      }
     }
     const report = summarizeSales(sales)
     const money = (value: number) => `GHS ${value.toFixed(2)}`
+    const scopeLabel = own ? 'Your' : personName ? `${personName}'s` : 'Store'
     const lines = [
-      `**${own ? 'Your' : 'Store'} sales — ${formatRangeLabel(range)}**`,
+      `**${scopeLabel} sales — ${formatRangeLabel(range)}**`,
       `- Revenue: ${money(report.revenue)}`,
       `- Transactions: ${report.transactions}; items sold: ${report.items}`,
       `- Average sale: ${money(report.average)}; discounts recorded: ${money(report.discounts)}`,
       `- Best item by quantity: ${report.bestItem ? `${report.bestItem.name} (${report.bestItem.quantity})` : 'No items sold'}`,
-      `- Scope: ${own ? 'your own recorded sales only' : 'store-wide recorded sales'}`,
+      `- Scope: ${own ? 'your own recorded sales only' : personName ? `recorded sales by ${personName}` : 'store-wide recorded sales'}`,
     ]
     if (/payment|cash|card|mobile/i.test(body.question)) {
       const payments = new Map<string, number>()
@@ -44,7 +51,8 @@ export async function POST(request: Request) {
       lines.push('', '**Latest matching sales**')
       for (const sale of [...sales].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 5)) lines.push(`- ${sale.timestamp}: ${money(Number(sale.total))} (${sale.paymentMethod || 'unknown'}), ${sale.userName || 'Unattributed'}.`)
     }
-    if (fullAccess && /staff|cashier|salesperson|sales person|activit|employee|who|performance|analy[sz]/i.test(body.question)) {      lines.push('', '**Recorded salesperson sales activity**')
+    if (fullAccess && (personName || /staff|cashier|salesperson|sales person|activit|employee|who|performance|analy[sz]|did .* do/i.test(body.question))) {
+      lines.push('', '**Recorded salesperson sales activity**')
       for (const person of report.staff) lines.push(`- ${person.name}: ${money(person.revenue)}, ${person.transactions} sales, ${person.items} items. First/last sale: ${person.firstSale} / ${person.lastSale}.`)
       if (!report.staff.length) lines.push('- No recorded sales in this period.')
       // Activity logs describe recorded inventory actions, not attendance or
@@ -52,6 +60,8 @@ export async function POST(request: Request) {
       const counts = new Map<string, number>()
       let activityError = false
       let undated = 0
+      let systemActions = 0
+      const SYSTEM_USERS = new Set(['supabase_admin', 'postgres', 'service_role', 'system'])
       for (let offset = 0; ; offset += 1000) {
         const { data, error } = await ctx.db.from('activities').select('id,user,date').eq('store_id', ctx.storeId).order('id').range(offset, offset + 999)
         if (error) { activityError = true; break }
@@ -63,7 +73,10 @@ export async function POST(request: Request) {
           const time = /^\d{4}-\d{2}-\d{2}/.test(text) ? Date.parse(iso) : NaN
           if (!Number.isFinite(time)) { undated++; continue }
           if (time < range.start.getTime() || time > Date.parse(end)) continue
-          if (own && ![ctx.email, ctx.name.toLowerCase()].includes(String(row.user || '').toLowerCase())) continue
+          const rowUser = String(row.user || '').toLowerCase()
+          if (SYSTEM_USERS.has(rowUser)) { systemActions++; continue }
+          if (own && ![ctx.email, ctx.name.toLowerCase()].includes(rowUser)) continue
+          if (personName && rowUser !== personName.toLowerCase() && rowUser !== personEmail) continue
           counts.set(row.user || 'Unattributed', (counts.get(row.user || 'Unattributed') || 0) + 1)
         }
         if (!data || data.length < 1000) break
@@ -73,6 +86,7 @@ export async function POST(request: Request) {
       if (activityError) lines.push('- Activity logs could not be read completely; no activity totals are shown.')
       else if (!counts.size) lines.push('- No dated inventory activity records in this period.')
       else for (const [name, count] of Array.from(counts).sort((a, b) => b[1] - a[1])) lines.push(`- ${name}: ${count} logged actions.`)
+      if (systemActions) lines.push(`- ${systemActions} imported/system activity record(s) are excluded from staff counts.`)
       if (undated) lines.push(`- ${undated} activity records have missing/ambiguous dates and are excluded from period counts.`)
       lines.push('', 'These are recorded sales/action timestamps, not shift hours or proof of misconduct. Missing or unsynced activity cannot be assessed.')
     }
