@@ -19,8 +19,17 @@ export function summarizeSales(sales: Sale[]): SalesReport {
     cents += Math.round(Number(sale.total || 0) * 100)
     discounts += Math.round(Number(sale.discount || 0) * 100)
     const email = (sale.userEmail || '').trim().toLowerCase()
-    const key = email || 'unattributed'
-    const person = staff.get(key) || { email, name: sale.userName || email || 'Unattributed', revenue: 0, transactions: 0, items: 0, firstSale: sale.timestamp, lastSale: sale.timestamp }
+    const rawName = (sale.userName || '').trim()
+    const nameKey = rawName.toLowerCase().replace(/\s+/g, ' ')
+    // Emailed sales are grouped by account. Legacy sales without an email are
+    // grouped by their recorded name and marked "unlinked" instead of being
+    // merged into an emailed person or into one anonymous bucket.
+    const key = email ? `email:${email}` : nameKey ? `name:${nameKey}` : 'unattributed'
+    const displayName = email ? (rawName || email) : nameKey ? `${rawName} (unlinked)` : 'Unattributed'
+    const person = staff.get(key) || { email, name: displayName, revenue: 0, transactions: 0, items: 0, firstSale: sale.timestamp, lastSale: sale.timestamp }
+    // Prefer a real recorded name over the email, and the most complete name
+    // when the account has appeared under more than one label.
+    if (email && rawName && rawName.toLowerCase() !== email && (person.name === email || person.name.includes('@') || rawName.length > person.name.length)) person.name = rawName
     person.revenue += Math.round(Number(sale.total || 0) * 100)
     person.transactions++
     person.firstSale = person.firstSale < sale.timestamp ? person.firstSale : sale.timestamp

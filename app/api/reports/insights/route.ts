@@ -62,6 +62,16 @@ export async function POST(request: Request) {
       let undated = 0
       let systemActions = 0
       const SYSTEM_USERS = new Set(['supabase_admin', 'postgres', 'service_role', 'system'])
+      // Activity rows store an employee id or an email, not always a name.
+      // Resolve both so the insight reads "Jacklyn Oforiwaa", never "3".
+      const employeeNames = new Map<string, string>()
+      const { data: employees } = await ctx.db.from('employees').select('id,name,email').eq('store_id', ctx.storeId)
+      for (const employee of employees || []) {
+        const label = employee.name || employee.email
+        if (!label) continue
+        if (employee.id) employeeNames.set(String(employee.id).toLowerCase(), label)
+        if (employee.email) employeeNames.set(String(employee.email).toLowerCase(), label)
+      }
       for (let offset = 0; ; offset += 1000) {
         const { data, error } = await ctx.db.from('activities').select('id,user,date').eq('store_id', ctx.storeId).order('id').range(offset, offset + 999)
         if (error) { activityError = true; break }
@@ -73,11 +83,13 @@ export async function POST(request: Request) {
           const time = /^\d{4}-\d{2}-\d{2}/.test(text) ? Date.parse(iso) : NaN
           if (!Number.isFinite(time)) { undated++; continue }
           if (time < range.start.getTime() || time > Date.parse(end)) continue
-          const rowUser = String(row.user || '').toLowerCase()
+          const rawUser = String(row.user || '').trim()
+          const rowUser = rawUser.toLowerCase()
           if (SYSTEM_USERS.has(rowUser)) { systemActions++; continue }
-          if (own && ![ctx.email, ctx.name.toLowerCase()].includes(rowUser)) continue
-          if (personName && rowUser !== personName.toLowerCase() && rowUser !== personEmail) continue
-          counts.set(row.user || 'Unattributed', (counts.get(row.user || 'Unattributed') || 0) + 1)
+          const displayUser = employeeNames.get(rowUser) || (/^\d+$/.test(rawUser) ? `Employee #${rawUser} (legacy)` : rawUser || 'Unattributed')
+          if (own && ![ctx.email, ctx.name.toLowerCase()].includes(rowUser) && displayUser.toLowerCase() !== ctx.name.toLowerCase()) continue
+          if (personName && rowUser !== personName.toLowerCase() && rowUser !== personEmail && displayUser.toLowerCase() !== personName.toLowerCase()) continue
+          counts.set(displayUser, (counts.get(displayUser) || 0) + 1)
         }
         if (!data || data.length < 1000) break
         if (offset >= 99000) { activityError = true; break }

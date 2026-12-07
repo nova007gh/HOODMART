@@ -676,7 +676,10 @@ export function getAdminActionCenter(range: DateRange): AdminAction[] {
   const restock = getRestockRecommendations()
   const profit = getProfitSummary(range)
   const suspicious = getSuspiciousActivity(range)
-  const noSales = getProductsNoSales(range)
+  // A one-day "no sales" list is noisy and not actionable; use a rolling month.
+  const last30 = new Date()
+  last30.setDate(last30.getDate() - 29)
+  const noSales = getProductsNoSales({ start: last30, end: new Date(), label: 'Past 30 days' })
   const actions: AdminAction[] = []
 
   const critical = restock.filter((r) => r.status === 'Critical')
@@ -742,7 +745,7 @@ export function getAdminActionCenter(range: DateRange): AdminAction[] {
   if (noSales.length > 0) {
     actions.push({
       priority: 'low',
-      title: `${noSales.length} product(s) had no sales this period`,
+      title: `${noSales.length} product(s) had no sales in the last 30 days`,
       detail: noSales.slice(0, 6).map((p) => `${p.name} (${p.stock} in stock)`).join(', '),
       suggestedStep: 'Open Discounts or place these products where customers can see them.',
     })
