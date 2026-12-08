@@ -12,8 +12,10 @@ import { getSession, hasPermission, PERMISSIONS, recoverStoreId } from '@/lib/au
 import { pullTable } from '@/lib/fresh-data'
 import { onDataChanged } from '@/lib/live-sync'
 import { uniqueValues } from '@/lib/product-filters'
+import { barcodeConflictMessage, barcodeKey, findBarcodeConflict, normalizeBarcode } from '@/lib/barcode'
+import { findRemoteBarcodeConflict } from '@/lib/barcode-remote'
 import { notifications, emailAdmin } from '@/lib/notifications'
-import { Search, ShoppingCart, Plus, Minus, Trash2, CreditCard, Printer, X, Banknote, AlertTriangle, Image as ImageIcon, Calendar, Archive, FolderOpen, Building2, Mail, CheckCircle, Package, User, UserPlus, Users } from 'lucide-react'
+import { Search, ShoppingCart, Plus, Minus, Trash2, CreditCard, Printer, X, Banknote, AlertTriangle, Image as ImageIcon, Calendar, Archive, FolderOpen, Building2, Mail, CheckCircle, Package, User, UserPlus, Users, Smartphone, Wallet, ArrowRight } from 'lucide-react'
 import { POSAIAssistant } from '@/components/pos-ai-assistant'
 import { CashierCard } from '@/components/cashier-card'
 import { CloseDaySales } from '@/components/close-day-sales'
@@ -34,6 +36,15 @@ export default function POSPage() {
   const [newProduct, setNewProduct] = useState({ name: '', price: '', barcode: '' })
   const [receipt, setReceipt] = useState<Sale | null>(null)
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'mobile'>('cash')
+  const [showPayment, setShowPayment] = useState(false)
+  const [printAfterPayment, setPrintAfterPayment] = useState(false)
+  const [cashReceived, setCashReceived] = useState('')
+  const [mobileNetwork, setMobileNetwork] = useState<'MTN' | 'Telecel' | 'AirtelTigo'>('MTN')
+  const [mobileNumber, setMobileNumber] = useState('')
+  const [paymentReference, setPaymentReference] = useState('')
+  const [cardLast4, setCardLast4] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
+  const [highlighted, setHighlighted] = useState(0)
   const [suspended, setSuspended] = useState(store.getSuspended())
   const [showSuspended, setShowSuspended] = useState(false)
   const [suspendName, setSuspendName] = useState('')
@@ -120,6 +131,45 @@ export default function POSPage() {
     })
   }, [products, search, categoryFilter, inStockOnly])
 
+  // Live suggestions while the cashier types or scans. Exact barcode matches
+  // are ranked first so a scanner + Enter adds the right item immediately.
+  const suggestions = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    if (!term) return []
+    const score = (p: Product) => {
+      const name = String(p.name ?? '').toLowerCase()
+      const barcode = String(p.barcode ?? '').toLowerCase()
+      if (barcode === term) return 0
+      if (barcode.startsWith(term)) return 1
+      if (name.startsWith(term)) return 2
+      if (name.includes(term)) return 3
+      return 4
+    }
+    return products
+      .filter((p) => {
+        if (p.deleted) return false
+        if (categoryFilter !== 'all' && String(p.category ?? '') !== categoryFilter) return false
+        if (inStockOnly && Number(p.stock ?? 0) <= 0) return false
+        return (
+          String(p.name ?? '').toLowerCase().includes(term) ||
+          String(p.barcode ?? '').toLowerCase().includes(term)
+        )
+      })
+      .sort((a, b) => score(a) - score(b) || String(a.name ?? '').localeCompare(String(b.name ?? '')))
+      .slice(0, 8)
+  }, [products, search, categoryFilter, inStockOnly])
+
+  const sharedBarcodeKeys = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const product of products) {
+      const key = barcodeKey(product.barcode)
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return new Set(
+      Array.from(counts.keys()).filter((key) => (counts.get(key) ?? 0) > 1)
+    )
+  }, [products])
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const paginated = useMemo(() => {
@@ -135,7 +185,11 @@ export default function POSPage() {
     const currentStock = liveProduct?.stock ?? 0
     // Check how many are already in cart
     const inCart = cart.find((i) => i.id === product.id)?.qty ?? 0
-    if (currentStock > 0 && inCart >= currentStock) {
+    if (currentStock <= 0) {
+      toast.error(`${product.name} is out of stock`)
+      return
+    }
+    if (inCart >= currentStock) {
       toast.error(`Only ${currentStock} ${product.unit || 'unit'}(s) of ${product.name} in stock`)
       return
     }
@@ -144,6 +198,40 @@ export default function POSPage() {
       if (existing) return prev.map((i) => (i.id === product.id ? { ...i, qty: i.qty + 1 } : i))
       return [...prev, { ...product, qty: 1 }]
     })
+  }
+
+  const addFromSuggestion = (product: Product) => {
+    addToCart(product)
+    setSearch('')
+    setHighlighted(0)
+    setSearchFocused(false)
+  }
+
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setSearchFocused(false)
+      return
+    }
+    if (!suggestions.length) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSearchFocused(true)
+      setHighlighted((h) => (h + 1) % suggestions.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSearchFocused(true)
+      setHighlighted((h) => (h - 1 + suggestions.length) % suggestions.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const picked = suggestions[Math.min(highlighted, suggestions.length - 1)]
+      if (!picked) return
+      const code = barcodeKey(picked.barcode)
+      if (code && sharedBarcodeKeys.has(code)) {
+        toast.error(`Barcode ${picked.barcode} is shared by more than one product. Tap the correct item.`)
+        return
+      }
+      addFromSuggestion(picked)
+    }
   }
 
   const updateQty = (id: string, delta: number) => {
@@ -164,7 +252,7 @@ export default function POSPage() {
     return Math.ceil((parsed.getTime() - new Date().setHours(0, 0, 0, 0)) / (1000 * 60 * 60 * 24))
   }
 
-  const checkout = (withPrint: boolean = false) => {
+  const openPayment = (withPrint: boolean = false) => {
     if (cart.length === 0) return toast.error('Cart is empty')
     const expired = cart.filter((i) => daysUntil(i.expiryDate) < 0)
     const expiring = cart.filter((i) => { const d = daysUntil(i.expiryDate); return d >= 0 && d <= 3 })
@@ -172,6 +260,81 @@ export default function POSPage() {
     // sales girl needs to process transactions smoothly.
     if (expired.length) toast(`${expired.length} item(s) in cart are past their expiry date.`, { icon: '⚠️' })
     if (expiring.length) toast(`${expiring.length} item(s) expire within 3 days.`, { icon: '⚠️' })
+    setPrintAfterPayment(withPrint)
+    setCashReceived('')
+    setMobileNumber('')
+    setMobileNetwork('MTN')
+    setPaymentReference('')
+    setCardLast4('')
+    setShowPayment(true)
+  }
+
+  const finalizeSale = (sale: Sale, withPrint: boolean) => {
+    store.addSale(sale)
+    setCart([])
+    setDiscountId('')
+    setCustomerEmail('')
+    setSelectedCustomer(null)
+    reload()
+    setSalesTick((t) => t + 1)
+
+    // Log the activity so the admin sees it in their notification bell
+    const itemCount = sale.items.reduce((a, i) => a + i.qty, 0)
+    notifications.push(
+      'sale',
+      'Sale completed',
+      `${itemCount} item${itemCount === 1 ? '' : 's'} sold via ${sale.paymentType || sale.paymentMethod} by ${sale.userName || 'staff'}`,
+      { amount: sale.total, href: `/receipt/${sale.id}` }
+    )
+
+    handleEmails(sale)
+
+    // Always show the receipt modal with items sold summary
+    setReceipt(sale)
+
+    if (withPrint) {
+      // Auto-trigger print dialog after the receipt modal renders
+      setTimeout(() => printReceipt(), 300)
+    }
+  }
+
+  const confirmPayment = () => {
+    if (cart.length === 0) return toast.error('Cart is empty')
+
+    let amountPaid: number | undefined
+    let changeDue: number | undefined
+    let paymentType = 'Cash'
+    let normalisedMobile = ''
+    let last4 = ''
+    const reference = paymentReference.trim()
+
+    if (paymentMethod === 'cash') {
+      const received = parseFloat(cashReceived)
+      if (!Number.isFinite(received) || received < totals.total) {
+        return toast.error('Enter the cash received — it must be at least the total')
+      }
+      amountPaid = received
+      changeDue = Math.max(0, Math.round((received - totals.total) * 100) / 100)
+      paymentType = 'Cash'
+    } else if (paymentMethod === 'mobile') {
+      const digits = mobileNumber.replace(/\D/g, '')
+      if (!/^(0\d{9}|233\d{9})$/.test(digits)) {
+        return toast.error('Enter a valid mobile money number (e.g. 024 000 0000)')
+      }
+      normalisedMobile = digits
+      amountPaid = totals.total
+      changeDue = 0
+      paymentType = `Mobile Money · ${mobileNetwork}`
+    } else {
+      if (!/^\d{4}$/.test(cardLast4.trim())) {
+        return toast.error('Enter the last 4 digits of the card')
+      }
+      last4 = cardLast4.trim()
+      amountPaid = totals.total
+      changeDue = 0
+      paymentType = 'Card'
+    }
+
     const session = getSession()
     // Use the employee record name (preferred) so sales are attributed
     // consistently even if the session name is a short version.
@@ -191,38 +354,36 @@ export default function POSPage() {
       total: totals.total,
       timestamp: new Date().toISOString(),
       paymentMethod,
+      paymentType,
+      paymentReference: reference || undefined,
+      amountPaid,
+      changeDue,
+      mobileNetwork: paymentMethod === 'mobile' ? mobileNetwork : undefined,
+      mobileNumber: normalisedMobile || undefined,
+      cardLast4: last4 || undefined,
       branchId: branchId || undefined,
       userEmail: session?.user.email,
       userName: emp?.name || session?.user.name,
       customer: customerEmail || undefined,
       customerId: matchedCustomer?.id,
     }
-    store.addSale(sale)
-    setCart([])
-    setDiscountId('')
-    setCustomerEmail('')
-    setSelectedCustomer(null)
-    reload()
-    setSalesTick((t) => t + 1)
+    setShowPayment(false)
+    setShowCart(false)
+    finalizeSale(sale, printAfterPayment)
+  }
 
-    // Log the activity so the admin sees it in their notification bell
-    const itemCount = sale.items.reduce((a, i) => a + i.qty, 0)
-    notifications.push(
-      'sale',
-      'Sale completed',
-      `${itemCount} item${itemCount === 1 ? '' : 's'} sold via ${sale.paymentMethod} by ${session?.user.name || 'staff'}`,
-      { amount: sale.total, href: `/receipt/${sale.id}` }
-    )
-
-    handleEmails(sale)
-
-    // Always show the receipt modal with items sold summary
-    setReceipt(sale)
-
-    if (withPrint) {
-      // Auto-trigger print dialog after the receipt modal renders
-      setTimeout(() => printReceipt(), 300)
+  const paymentSummary = (s: Sale): string[] => {
+    const bits: string[] = [s.paymentType || s.paymentMethod || 'Payment']
+    if (s.paymentMethod === 'cash' && s.amountPaid != null) {
+      bits.push(`Cash received ${money(s.amountPaid)}`)
+      if ((s.changeDue ?? 0) > 0) bits.push(`Change ${money(s.changeDue ?? 0)}`)
     }
+    if (s.paymentMethod === 'mobile' && s.mobileNumber) {
+      bits.push(`${s.mobileNetwork ? s.mobileNetwork + ' ' : ''}${s.mobileNumber}`)
+    }
+    if (s.paymentMethod === 'card' && s.cardLast4) bits.push(`Card •••• ${s.cardLast4}`)
+    if (s.paymentReference) bits.push(`Ref ${s.paymentReference}`)
+    return bits.filter(Boolean)
   }
 
   const receiptHtml = (s: Sale) => `
@@ -245,7 +406,7 @@ export default function POSPage() {
       <h2 style="text-align:center;margin:0; color:#ff6b9d;">✨</h2>
       <p style="text-align:center;font-size:11px; color:#ff6b9d; margin:5px 0;">
         ${formatDateTime(s.timestamp)}<br>
-        ${s.paymentMethod}<br>
+        ${paymentSummary(s).join('<br>')}<br>
         Served by: ${s.userName || s.userEmail || 'N/A'}
       </p>
       <hr style="border:0;border-top:1px solid #ffb3d0; margin: 8px 0; border-radius: 2px;"/>
@@ -328,7 +489,7 @@ export default function POSPage() {
             <table style="width:100%;font-size:13px;border-collapse:collapse;">
               <tr><td style="padding:4px 0;color:#71717a;">Total</td><td style="text-align:right;font-weight:bold;">${money(s.total)}</td></tr>
               <tr><td style="padding:4px 0;color:#71717a;">Items</td><td style="text-align:right;">${itemCount}</td></tr>
-              <tr><td style="padding:4px 0;color:#71717a;">Payment</td><td style="text-align:right;text-transform:capitalize;">${s.paymentMethod}</td></tr>
+              <tr><td style="padding:4px 0;color:#71717a;">Payment</td><td style="text-align:right;">${paymentSummary(s).join(' · ')}</td></tr>
               <tr><td style="padding:4px 0;color:#71717a;">Time</td><td style="text-align:right;">${formatDateTime(s.timestamp)}</td></tr>
             </table>
             <hr style="border:0;border-top:1px solid #e4e4e7;margin:16px 0;"/>
@@ -380,11 +541,18 @@ export default function POSPage() {
     toast.success('Suspended sale removed')
   }
 
-  const saveNewProduct = (e: React.FormEvent) => {
+  const saveNewProduct = async (e: React.FormEvent) => {
     e.preventDefault()
     const price = parseFloat(newProduct.price)
     if (!newProduct.name || isNaN(price) || price < 0) return
-    store.addProduct({ name: newProduct.name, price, barcode: newProduct.barcode })
+    const barcode = normalizeBarcode(newProduct.barcode)
+    const conflict = findBarcodeConflict(products, barcode)
+    if (conflict) return toast.error(barcodeConflictMessage(conflict, barcode))
+    if (barcode) {
+      const remoteConflict = await findRemoteBarcodeConflict(barcode)
+      if (remoteConflict) return toast.error(barcodeConflictMessage(remoteConflict, barcode))
+    }
+    store.addProduct({ name: newProduct.name.trim(), price, barcode })
     setNewProduct({ name: '', price: '', barcode: '' })
     setShowAdd(false)
     reload()
@@ -410,6 +578,19 @@ export default function POSPage() {
       }, 5000)
     }, 100)
   }
+
+  const quickCashAmounts = useMemo(() => {
+    const rounded = [50, 100, 200]
+      .map((step) => Math.ceil(totals.total / step) * step)
+      .filter((amount) => amount > totals.total)
+    return Array.from(new Set(rounded))
+  }, [totals.total])
+
+  const paymentChoices = [
+    { value: 'cash' as const, label: 'Cash', hint: 'Notes & coins', Icon: Banknote },
+    { value: 'mobile' as const, label: 'Mobile Money', hint: 'MTN · Telecel · AirtelTigo', Icon: Smartphone },
+    { value: 'card' as const, label: 'Card', hint: 'Debit / credit', Icon: CreditCard },
+  ]
 
   return (
     <AuthGuard>
@@ -450,7 +631,55 @@ export default function POSPage() {
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_auto_auto]">
                   <div className="relative col-span-2 sm:col-span-1">
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-                    <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search or scan barcode..." className="w-full pl-10 bg-zinc-950 border border-zinc-800 text-white rounded-lg p-2 text-sm" autoFocus />
+                    <input
+                      value={search}
+                      onChange={(e) => { setSearch(e.target.value); setHighlighted(0); setSearchFocused(true) }}
+                      onFocus={() => setSearchFocused(true)}
+                      onBlur={() => setTimeout(() => setSearchFocused(false), 120)}
+                      onKeyDown={onSearchKeyDown}
+                      placeholder="Search or scan barcode..."
+                      className="w-full pl-10 bg-zinc-950 border border-zinc-800 text-white rounded-lg p-2 text-sm"
+                      autoFocus
+                      autoComplete="off"
+                    />
+                    {searchFocused && search.trim() !== '' && (
+                      <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+                        {suggestions.length === 0 ? (
+                          <p className="px-3 py-3 text-sm text-zinc-500">No matching product.</p>
+                        ) : (
+                          suggestions.map((p, idx) => {
+                            const stock = Number(p.stock ?? 0)
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onMouseDown={(e) => { e.preventDefault(); addFromSuggestion(p) }}
+                                onMouseEnter={() => setHighlighted(idx)}
+                                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors ${idx === highlighted ? 'bg-yellow-500/15' : 'hover:bg-zinc-800'}`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-medium text-white">{p.name}</p>
+                                  <p className="truncate text-xs text-zinc-400">
+                                    {money(p.price)}
+                                    {p.barcode ? ` · ${p.barcode}` : ''}
+                                    {p.category ? ` · ${p.category}` : ''}
+                                  </p>
+                                  {p.barcode && sharedBarcodeKeys.has(barcodeKey(p.barcode)) && (
+                                    <p className="text-[10px] text-amber-400">Shared barcode — pick carefully</p>
+                                  )}
+                                </div>
+                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${stock <= 0 ? 'bg-red-500/20 text-red-400' : stock <= (p.minStock ?? 1) ? 'bg-yellow-500/20 text-yellow-400' : 'bg-green-500/20 text-green-400'}`}>
+                                  {stock <= 0 ? 'OUT' : `${stock} ${p.unit || ''}`.trim()}
+                                </span>
+                              </button>
+                            )
+                          })
+                        )}
+                        <p className="border-t border-zinc-800 px-3 py-2 text-[11px] text-zinc-500">
+                          Use ↑ ↓ then Enter to add · scan a barcode and press Enter
+                        </p>
+                      </div>
+                    )}
                   </div>
                   <select
                     value={categoryFilter}
@@ -582,12 +811,21 @@ export default function POSPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs text-zinc-400">Payment</label>
-                  <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'card' | 'mobile')} className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm">
-                    <option value="cash">Cash</option>
-                    <option value="card">Card</option>
-                    <option value="mobile">Mobile Money</option>
-                  </select>
+                  <label className="text-xs text-zinc-400">Payment method</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {paymentChoices.map(({ value, label, hint, Icon }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setPaymentMethod(value)}
+                        className={`flex flex-col items-center gap-1 rounded-lg border p-2 text-center transition-colors ${paymentMethod === value ? 'border-yellow-500 bg-yellow-500/10 text-yellow-400' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600'}`}
+                      >
+                        <Icon className="h-4 w-4" />
+                        <span className="text-[11px] font-semibold leading-tight">{label}</span>
+                        <span className="text-[9px] leading-tight opacity-70">{hint}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -631,10 +869,10 @@ export default function POSPage() {
                 </div>
 
                 <div className="flex gap-2">
-                  <Button onClick={() => checkout(false)} className="flex-1 gold-gradient text-black font-bold" disabled={cart.length === 0}>
+                  <Button onClick={() => openPayment(false)} className="flex-1 gold-gradient text-black font-bold" disabled={cart.length === 0}>
                     <CreditCard className="h-4 w-4 mr-2" /> Checkout
                   </Button>
-                  <Button onClick={() => checkout(true)} variant="outline" className="flex-1 border-yellow-500/40 text-yellow-500 hover:bg-yellow-500/10 font-bold" disabled={cart.length === 0}>
+                  <Button onClick={() => openPayment(true)} variant="outline" className="flex-1 border-yellow-500/40 text-yellow-500 hover:bg-yellow-500/10 font-bold" disabled={cart.length === 0}>
                     <Printer className="h-4 w-4 mr-2" /> Checkout & Print
                   </Button>
                 </div>
@@ -699,12 +937,20 @@ export default function POSPage() {
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs text-zinc-400">Payment</label>
-                  <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'card' | 'mobile')} className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm">
-                    <option value="cash">Cash</option>
-                    <option value="card">Card</option>
-                    <option value="mobile">Mobile Money</option>
-                  </select>
+                  <label className="text-xs text-zinc-400">Payment method</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {paymentChoices.map(({ value, label, Icon }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setPaymentMethod(value)}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${paymentMethod === value ? 'border-yellow-500 bg-yellow-500/10 text-yellow-400' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600'}`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="space-y-1 text-sm text-zinc-400 border-t border-zinc-800 pt-3">
                   <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
@@ -723,10 +969,10 @@ export default function POSPage() {
                   </Button>
                 </div>
                 <div className="flex gap-2 pb-2">
-                  <Button onClick={() => { checkout(false); setShowCart(false) }} className="flex-1 gold-gradient text-black font-bold" disabled={cart.length === 0}>
+                  <Button onClick={() => { openPayment(false); setShowCart(false) }} className="flex-1 gold-gradient text-black font-bold" disabled={cart.length === 0}>
                     <CreditCard className="h-4 w-4 mr-2" /> Checkout
                   </Button>
-                  <Button onClick={() => { checkout(true); setShowCart(false) }} variant="outline" className="flex-1 border-yellow-500/40 text-yellow-500 hover:bg-yellow-500/10 font-bold" disabled={cart.length === 0}>
+                  <Button onClick={() => { openPayment(true); setShowCart(false) }} variant="outline" className="flex-1 border-yellow-500/40 text-yellow-500 hover:bg-yellow-500/10 font-bold" disabled={cart.length === 0}>
                     <Printer className="h-4 w-4 mr-2" /> & Print
                   </Button>
                 </div>
@@ -828,6 +1074,121 @@ export default function POSPage() {
           </div>
         )}
 
+        {showPayment && (
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4 no-print">
+            <Card className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-t-2xl border-zinc-700 bg-zinc-900 sm:rounded-xl">
+              <CardHeader className="sticky top-0 z-10 flex flex-row items-center justify-between border-b border-zinc-800 bg-zinc-900/95 backdrop-blur">
+                <CardTitle className="flex items-center gap-2 text-white">
+                  <Wallet className="h-5 w-5 text-yellow-500" /> Complete Payment
+                </CardTitle>
+                <button onClick={() => setShowPayment(false)} className="text-zinc-400 hover:text-white"><X className="h-5 w-5" /></button>
+              </CardHeader>
+              <CardContent className="space-y-4 p-4">
+                <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-4 text-center">
+                  <p className="text-xs uppercase tracking-wide text-yellow-500/80">Amount to pay</p>
+                  <p className="text-3xl font-bold gold-text">{money(totals.total)}</p>
+                  <p className="mt-1 text-xs text-zinc-400">{cart.reduce((a, i) => a + i.qty, 0)} item(s)</p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {paymentChoices.map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setPaymentMethod(value)}
+                      className={`flex flex-col items-center gap-1 rounded-xl border p-3 transition-colors ${paymentMethod === value ? 'border-yellow-500 bg-yellow-500/10 text-yellow-400' : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600'}`}
+                    >
+                      <Icon className="h-5 w-5" />
+                      <span className="text-xs font-semibold">{label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {paymentMethod === 'cash' && (
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label className="text-xs text-zinc-400">Cash received (GH₵)</label>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={cashReceived}
+                        onChange={(e) => setCashReceived(e.target.value)}
+                        placeholder={totals.total.toFixed(2)}
+                        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-lg font-semibold text-white"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setCashReceived(totals.total.toFixed(2))} className="border-zinc-700 text-zinc-300">Exact</Button>
+                      {quickCashAmounts.map((amount) => (
+                        <Button key={amount} type="button" size="sm" variant="outline" onClick={() => setCashReceived(String(amount))} className="border-zinc-700 text-zinc-300">
+                          {money(amount)}
+                        </Button>
+                      ))}
+                    </div>
+                    {parseFloat(cashReceived) >= totals.total && (
+                      <div className="flex items-center justify-between rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm">
+                        <span className="text-green-400">Change to give</span>
+                        <span className="font-bold text-green-400">{money(parseFloat(cashReceived) - totals.total)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {paymentMethod === 'mobile' && (
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label className="text-xs text-zinc-400">Mobile money network</label>
+                      <select value={mobileNetwork} onChange={(e) => setMobileNetwork(e.target.value as typeof mobileNetwork)} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-sm text-white">
+                        <option value="MTN">MTN MoMo</option>
+                        <option value="Telecel">Telecel Cash</option>
+                        <option value="AirtelTigo">AirtelTigo Money</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-zinc-400">Customer mobile number</label>
+                      <input value={mobileNumber} onChange={(e) => setMobileNumber(e.target.value)} placeholder="024 000 0000" inputMode="tel" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-sm text-white" autoFocus />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-zinc-400">Transaction ID / reference (optional)</label>
+                      <input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="e.g. MoMo reference" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-sm text-white" />
+                    </div>
+                  </div>
+                )}
+
+                {paymentMethod === 'card' && (
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label className="text-xs text-zinc-400">Card last 4 digits</label>
+                      <input value={cardLast4} onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="1234" inputMode="numeric" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-lg font-semibold tracking-[0.3em] text-white" autoFocus />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-zinc-400">Approval code / reference (optional)</label>
+                      <input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="Terminal approval code" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-sm text-white" />
+                    </div>
+                    <p className="text-xs text-zinc-500">Use the card terminal first, then record the last 4 digits here so the sale can be matched to the terminal slip.</p>
+                  </div>
+                )}
+
+                <div className="space-y-1 border-t border-zinc-800 pt-3 text-sm text-zinc-400">
+                  <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
+                  <div className="flex justify-between"><span>Discount</span><span className="text-yellow-500">-{money(totals.discount)}</span></div>
+                  <div className="flex justify-between text-base font-bold text-white"><span>Total</span><span className="gold-text">{money(totals.total)}</span></div>
+                </div>
+
+                <div className="flex gap-2 pb-2">
+                  <Button type="button" variant="outline" onClick={() => setShowPayment(false)} className="flex-1 border-zinc-700 text-zinc-300">Back to cart</Button>
+                  <Button type="button" onClick={confirmPayment} className="flex-[2] gold-gradient font-bold text-black">
+                    Complete Sale <ArrowRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
         {receipt && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 no-print print-receipt-overlay">
             <Card className="w-full max-w-md bg-white text-black max-h-[90vh] overflow-y-auto">
@@ -847,7 +1208,9 @@ export default function POSPage() {
                 <div className="text-center border-b border-zinc-300 pb-3">
                   <p className="font-bold text-lg">EMDPOS</p>
                   <p className="text-xs text-zinc-500">{new Date(receipt.timestamp).toLocaleString()}</p>
-                  <p className="text-xs text-zinc-500 uppercase">{receipt.paymentMethod}</p>
+                  {paymentSummary(receipt).map((line) => (
+                    <p key={line} className="text-xs text-zinc-500">{line}</p>
+                  ))}
                   <p className="text-xs text-zinc-500">Served by: {receipt.userName || receipt.userEmail || 'Unknown'}</p>
                 </div>
 

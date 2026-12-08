@@ -164,6 +164,7 @@ export default function InventoryPage() {
               resultCount={filtered.length}
               totalCount={products.length}
               searchPlaceholder="Search inventory by name, barcode, category or supplier..."
+              products={products}
             />
           </CardContent>
         </Card>

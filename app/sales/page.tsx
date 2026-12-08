@@ -101,7 +101,11 @@ function SaleCard({ sale }: { sale: Sale }) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
             {sale.userName && <div className="flex items-center gap-2 text-zinc-300"><User className="h-3 w-3 text-zinc-500" /> {sale.userName}</div>}
             {sale.customer && <div className="flex items-center gap-2 text-zinc-300"><User className="h-3 w-3 text-zinc-500" /> Customer #{sale.customer}</div>}
-            {sale.paymentMethod && <div className="capitalize flex items-center gap-2 text-zinc-300"><Wallet className="h-3 w-3 text-zinc-500" /> {sale.paymentMethod}</div>}
+            {sale.paymentMethod && <div className="capitalize flex items-center gap-2 text-zinc-300"><Wallet className="h-3 w-3 text-zinc-500" /> {sale.paymentType || sale.paymentMethod}</div>}
+            {sale.mobileNumber && <div className="text-zinc-400">{sale.mobileNetwork ? `${sale.mobileNetwork} · ` : ''}{sale.mobileNumber}</div>}
+            {sale.cardLast4 && <div className="text-zinc-400">Card •••• {sale.cardLast4}</div>}
+            {sale.amountPaid != null && <div className="text-zinc-400">Paid {money(sale.amountPaid)}{(sale.changeDue ?? 0) > 0 ? ` · Change ${money(sale.changeDue ?? 0)}` : ''}</div>}
+            {sale.paymentReference && <div className="text-zinc-400">Ref {sale.paymentReference}</div>}
           </div>
           <div className="space-y-1">
             {sale.items.map((item) => (

@@ -10,6 +10,8 @@ import { onDataChanged, syncAllNow } from '@/lib/live-sync'
 import { recoverStoreId } from '@/lib/auth'
 import * as sync from '@/lib/sync'
 import { optimizeImage, formatBytes } from '@/lib/image'
+import { barcodeConflictMessage, barcodeKey, findBarcodeConflict, normalizeBarcode } from '@/lib/barcode'
+import { findRemoteBarcodeConflict } from '@/lib/barcode-remote'
 import { Package, Plus, X, Camera, Calendar, AlertTriangle, Edit2, Trash2, Save, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { Pagination } from '@/components/pagination'
 import { ProductFilterBar } from '@/components/product-filters'
@@ -116,6 +118,27 @@ export default function ProductsPage() {
   const filtered = useMemo(() => applyProductFilters(products, filters), [products, filters])
   const categories = useMemo(() => uniqueValues(products, 'category'), [products])
   const suppliers = useMemo(() => uniqueValues(products, 'supplier'), [products])
+  const barcodeConflict = useMemo(() => {
+    const conflict = findBarcodeConflict(products, form.barcode, editing?.id)
+    // Legacy products may already share a barcode. Editing their other
+    // details is fine while the barcode itself stays unchanged.
+    if (conflict && editing && barcodeKey(editing.barcode) === barcodeKey(form.barcode)) {
+      return undefined
+    }
+    return conflict
+  }, [products, form.barcode, editing])
+
+  const sharedBarcodeCount = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const product of products) {
+      if (product.deleted) continue
+      const key = barcodeKey(product.barcode)
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    let total = 0
+    counts.forEach((count) => { if (count > 1) total += 1 })
+    return total
+  }, [products])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -182,14 +205,22 @@ export default function ProductsPage() {
     }
   }
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form.name || !form.price) return toast.error('Name and price are required')
+    const barcode = normalizeBarcode(form.barcode)
+    const conflict = findBarcodeConflict(products, barcode, editing?.id)
+    const unchangedBarcode = !!editing && barcodeKey(editing.barcode) === barcodeKey(barcode)
+    if (conflict && !unchangedBarcode) return toast.error(barcodeConflictMessage(conflict, barcode))
+    if (barcode && !unchangedBarcode) {
+      const remoteConflict = await findRemoteBarcodeConflict(barcode, editing?.id)
+      if (remoteConflict) return toast.error(barcodeConflictMessage(remoteConflict, barcode))
+    }
     const payload: Omit<Product, 'id'> = {
       name: form.name,
       price: toNum(form.price)!,
       cost: toNum(form.cost),
-      barcode: form.barcode,
+      barcode,
       stock: toNum(form.stock),
       minStock: toNum(form.minStock),
       unit: form.unit,
@@ -232,6 +263,12 @@ export default function ProductsPage() {
           <div>
             <h1 className="text-3xl font-bold text-white">Products</h1>
             <p className="text-zinc-400">Manage inventory, images, pricing and expiry dates.</p>
+            {sharedBarcodeCount > 0 && (
+              <p className="mt-2 max-w-2xl text-xs text-amber-400">
+                ⚠ {sharedBarcodeCount} barcode{sharedBarcodeCount === 1 ? '' : 's'} are shared by more than one product.
+                New duplicates are blocked — edit those products and give each a unique code.
+              </p>
+            )}
           </div>
           <Button onClick={startAdd} className="gold-gradient text-black font-bold">
             <Plus className="h-4 w-4 mr-2" /> Add Product
@@ -247,6 +284,7 @@ export default function ProductsPage() {
               suppliers={suppliers}
               resultCount={filtered.length}
               totalCount={products.length}
+              products={products}
             />
           </CardContent>
         </Card>
@@ -313,7 +351,7 @@ export default function ProductsPage() {
                 <form onSubmit={submit} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1"><label className="text-xs text-zinc-400">Product Name *</label><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name" className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm" /></div>
-                    <div className="space-y-1"><label className="text-xs text-zinc-400">Barcode</label><input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="Barcode / SKU" className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm" /></div>
+                    <div className="space-y-1"><label className="text-xs text-zinc-400">Barcode</label><input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="Unique barcode / SKU" className={`w-full bg-zinc-950 border text-white rounded p-2 text-sm ${barcodeConflict ? 'border-red-500' : 'border-zinc-800'}`} />{barcodeConflict ? <p className="text-[11px] text-red-400">Already used by “{barcodeConflict.name}”</p> : <p className="text-[11px] text-zinc-500">Leave empty if the product has no barcode.</p>}</div>
                     <div className="space-y-1"><label className="text-xs text-zinc-400">Selling Price *</label><input required type="number" step="0.01" min="0" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0.00" className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm" /></div>
                     <div className="space-y-1"><label className="text-xs text-zinc-400">Cost Price</label><input type="number" step="0.01" min="0" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} placeholder="0.00" className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm" /></div>
                     <div className="space-y-1"><label className="text-xs text-zinc-400">Stock</label><input type="number" min="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} placeholder="0" className="w-full bg-zinc-950 border border-zinc-800 text-white rounded p-2 text-sm" /></div>

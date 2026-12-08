@@ -58,6 +58,16 @@ export interface Sale {
   timestamp: string
   customer?: string
   paymentMethod?: 'cash' | 'card' | 'mobile'
+  /** Human-readable label chosen at checkout, e.g. "Mobile Money · MTN". */
+  paymentType?: string
+  /** Mobile money / card terminal reference, when supplied. */
+  paymentReference?: string
+  /** Cash tendered and change given (cash sales only). */
+  amountPaid?: number
+  changeDue?: number
+  mobileNetwork?: string
+  mobileNumber?: string
+  cardLast4?: string
   branchId?: string
   userEmail?: string
   userName?: string
@@ -67,7 +77,6 @@ export interface Sale {
   employeeId?: string
   comment?: string
   invoiceNumber?: string
-  paymentType?: string
 }
 
 export interface SuspendedSale {

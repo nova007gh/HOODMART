@@ -39,7 +39,19 @@ export default function ReceiptPage() {
       <div className="receipt-page max-w-[80mm] mx-auto bg-white p-4 rounded shadow-lg">
         <h1 className="text-center font-bold text-xl tracking-wider">EMDPOS</h1>
         <p className="text-center text-xs text-zinc-600">{formatDateTime(sale.timestamp)}</p>
-        <p className="text-center text-xs text-zinc-600 uppercase">{sale.paymentMethod}</p>
+        <p className="text-center text-xs text-zinc-600">{sale.paymentType || sale.paymentMethod || 'Payment'}</p>
+        {sale.paymentMethod === 'cash' && sale.amountPaid != null && (
+          <p className="text-center text-xs text-zinc-600">
+            Received {money(sale.amountPaid)}{(sale.changeDue ?? 0) > 0 ? ` · Change ${money(sale.changeDue ?? 0)}` : ''}
+          </p>
+        )}
+        {sale.paymentMethod === 'mobile' && sale.mobileNumber && (
+          <p className="text-center text-xs text-zinc-600">{sale.mobileNetwork ? `${sale.mobileNetwork} ` : ''}{sale.mobileNumber}</p>
+        )}
+        {sale.paymentMethod === 'card' && sale.cardLast4 && (
+          <p className="text-center text-xs text-zinc-600">Card •••• {sale.cardLast4}</p>
+        )}
+        {sale.paymentReference && <p className="text-center text-xs text-zinc-600">Ref: {sale.paymentReference}</p>}
         {sale.branchId && <p className="text-center text-xs text-zinc-600">Branch: {sale.branchId}</p>}
         <p className="text-center text-xs text-zinc-600">Served by: {sale.userName || sale.userEmail || 'Unknown'}</p>
 

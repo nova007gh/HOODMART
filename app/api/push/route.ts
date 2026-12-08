@@ -105,6 +105,53 @@ export async function POST(request: Request) {
     if (table === 'products' && op !== 'delete' && !clean.name) {
       return NextResponse.json({ error: 'Product name is required' }, { status: 400 })
     }
+
+    // Reject duplicate barcodes before they reach the database. The UI also
+    // checks locally, but two devices can race — this is the shared guard.
+    if (table === 'products' && op !== 'delete' && !clean.deleted) {
+      const code = String(clean.barcode ?? '').trim()
+      clean.barcode = code
+      if (code) {
+        const { data: rows, error: lookupError } = await supabase
+          .from('products')
+          .select('id,name,barcode,deleted')
+          .eq('store_id', storeId)
+        if (lookupError) {
+          return NextResponse.json({ error: lookupError.message }, { status: 500 })
+        }
+        const conflict = (rows || []).find(
+          (row: any) =>
+            String(row.id) !== String(clean.id) &&
+            !row.deleted &&
+            String(row.barcode ?? '').trim().toLowerCase() === code.toLowerCase()
+        )
+        if (conflict) {
+          // A legacy product may already share a barcode with another row.
+          // Editing its other fields must still work, so only reject when the
+          // barcode is actually being introduced/changed on this product.
+          const { data: current } = await supabase
+            .from('products')
+            .select('barcode')
+            .eq('id', clean.id)
+            .maybeSingle()
+          const unchanged =
+            current &&
+            String(current.barcode ?? '').trim().toLowerCase() === code.toLowerCase()
+          if (!unchanged) {
+            return NextResponse.json(
+              {
+                error: conflict.name
+                  ? `Barcode ${code} is already used by "${conflict.name}".`
+                  : `Barcode ${code} is already used by another product.`,
+                code: 'DUPLICATE_BARCODE',
+              },
+              { status: 409 }
+            )
+          }
+        }
+      }
+    }
+
     const stamped = {
       ...clean,
       store_id: storeId,
