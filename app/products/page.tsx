@@ -128,17 +128,18 @@ export default function ProductsPage() {
     return conflict
   }, [products, form.barcode, editing])
 
-  const sharedBarcodeCount = useMemo(() => {
+  const sharedBarcodeKeys = useMemo(() => {
     const counts = new Map<string, number>()
     for (const product of products) {
       if (product.deleted) continue
       const key = barcodeKey(product.barcode)
       if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
     }
-    let total = 0
-    counts.forEach((count) => { if (count > 1) total += 1 })
-    return total
+    return new Set(
+      Array.from(counts.keys()).filter((key) => (counts.get(key) ?? 0) > 1)
+    )
   }, [products])
+  const sharedBarcodeCount = sharedBarcodeKeys.size
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -311,6 +312,9 @@ export default function ProductsPage() {
                     <div className="flex flex-wrap gap-2 text-xs mb-3">
                       <span className="px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-zinc-300">{money(p.price)}</span>
                       <span className="px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-zinc-300">Stock: {p.stock ?? 0} {p.unit}</span>
+                      {p.barcode && sharedBarcodeKeys.has(barcodeKey(p.barcode)) && (
+                        <span className="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/30 text-amber-400">⚠ Shared barcode</span>
+                      )}
                     </div>
                     {exp && <span className={`text-xs px-2 py-1 rounded border ${exp.class}`}>{exp.text}</span>}
                   </div>
