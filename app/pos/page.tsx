@@ -10,6 +10,7 @@ import { store, Product, Discount, CartItem, computeTotals, money, Sale, Branch,
 import { getSession, hasPermission, PERMISSIONS } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
 import { notifications, emailAdmin } from '@/lib/notifications'
+import { receiptDocument, printHtmlDocument } from '@/lib/receipt-print'
 import { Search, ShoppingCart, Plus, Minus, Trash2, CreditCard, Printer, X, Banknote, AlertTriangle, Image as ImageIcon, Calendar, Archive, FolderOpen, Building2, Mail, CheckCircle, Package, User, UserPlus, Users } from 'lucide-react'
 import { POSAIAssistant } from '@/components/pos-ai-assistant'
 import { CashierCard } from '@/components/cashier-card'
@@ -340,22 +341,10 @@ export default function POSPage() {
   const printReceipt = (saleOverride?: Sale) => {
     const sale = saleOverride || receipt
     if (!sale) return
-    document.body.classList.add('printing')
-    // Small delay to ensure the 'printing' class is applied before print dialog opens
-    setTimeout(() => {
-      window.print()
-      // Clean up after the print dialog closes
-      const cleanup = () => {
-        document.body.classList.remove('printing')
-        window.removeEventListener('afterprint', cleanup)
-      }
-      window.addEventListener('afterprint', cleanup)
-      // Fallback cleanup in case afterprint doesn't fire (some browsers)
-      setTimeout(() => {
-        document.body.classList.remove('printing')
-        window.removeEventListener('afterprint', cleanup)
-      }, 5000)
-    }, 100)
+    // Print an isolated receipt document instead of the live app page.
+    // This cannot be blanked out by the dashboard layout, the modal overlay,
+    // `no-print` rules, dark mode, or the 90vh scroll container.
+    printHtmlDocument(receiptDocument(sale, getSession()?.storeName || 'HOODMART'))
   }
 
   return (
@@ -754,8 +743,8 @@ export default function POSPage() {
         )}
 
         {receipt && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 no-print print-receipt-overlay">
-            <Card className="print-receipt-card w-full max-w-md bg-white text-black max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 no-print">
+            <Card className="w-full max-w-md bg-white text-black max-h-[90vh] overflow-y-auto">
               <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-300 no-print">
                 <CardTitle className="text-black text-lg font-bold flex items-center gap-2"><CheckCircle className="h-6 w-6 text-green-600" /> Sale Completed</CardTitle>
                 <button onClick={() => setReceipt(null)} className="text-zinc-500 hover:text-black"><X className="h-5 w-5" /></button>
