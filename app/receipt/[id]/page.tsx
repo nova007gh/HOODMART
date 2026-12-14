@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { store, Sale, money } from '@/lib/store'
+import { getSession } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
 import { formatDateTime } from '@/lib/utils'
 
@@ -37,7 +38,7 @@ export default function ReceiptPage() {
   return (
     <div className="min-h-screen bg-zinc-100 text-black p-4">
       <div className="receipt-page max-w-[80mm] mx-auto bg-white p-4 rounded shadow-lg">
-        <h1 className="text-center font-bold text-xl tracking-wider">EMDPOS</h1>
+        <h1 className="text-center font-bold text-xl tracking-wider">{getSession()?.storeName || 'N&G MINI MART'}</h1>
         <p className="text-center text-xs text-zinc-600">{formatDateTime(sale.timestamp)}</p>
         <p className="text-center text-xs text-zinc-600">{sale.paymentType || sale.paymentMethod || 'Payment'}</p>
         {sale.paymentMethod === 'cash' && sale.amountPaid != null && (
