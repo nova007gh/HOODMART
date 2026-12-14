@@ -200,8 +200,10 @@ export default function POSPage() {
     setReceipt(sale)
 
     if (withPrint) {
-      // Auto-trigger print dialog after the receipt modal renders
-      setTimeout(() => printReceipt(), 300)
+      // Auto-trigger print dialog after the receipt modal renders.
+      // Pass the sale explicitly: this closure still sees the previous
+      // (null) `receipt` state, so relying on it silently skipped printing.
+      setTimeout(() => printReceipt(sale), 400)
     }
   }
 
@@ -335,8 +337,9 @@ export default function POSPage() {
     toast.success('Product added')
   }
 
-  const printReceipt = () => {
-    if (!receipt) return
+  const printReceipt = (saleOverride?: Sale) => {
+    const sale = saleOverride || receipt
+    if (!sale) return
     document.body.classList.add('printing')
     // Small delay to ensure the 'printing' class is applied before print dialog opens
     setTimeout(() => {
@@ -752,7 +755,7 @@ export default function POSPage() {
 
         {receipt && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 no-print print-receipt-overlay">
-            <Card className="w-full max-w-md bg-white text-black max-h-[90vh] overflow-y-auto">
+            <Card className="print-receipt-card w-full max-w-md bg-white text-black max-h-[90vh] overflow-y-auto">
               <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-300 no-print">
                 <CardTitle className="text-black text-lg font-bold flex items-center gap-2"><CheckCircle className="h-6 w-6 text-green-600" /> Sale Completed</CardTitle>
                 <button onClick={() => setReceipt(null)} className="text-zinc-500 hover:text-black"><X className="h-5 w-5" /></button>
@@ -767,7 +770,7 @@ export default function POSPage() {
 
                 {/* Store info */}
                 <div className="text-center border-b border-zinc-300 pb-3">
-                  <p className="font-bold text-lg">HOODMART</p>
+                  <p className="font-bold text-lg">{getSession()?.storeName || 'HOODMART'}</p>
                   <p className="text-xs text-zinc-500">{new Date(receipt.timestamp).toLocaleString()}</p>
                   <p className="text-xs text-zinc-500 uppercase">{receipt.paymentMethod}</p>
                   <p className="text-xs text-zinc-500">Served by: {receipt.userName || receipt.userEmail || 'Unknown'}</p>
@@ -811,7 +814,7 @@ export default function POSPage() {
 
                 {/* Action buttons */}
                 <div className="flex gap-2 no-print pt-3 border-t border-zinc-300">
-                  <Button onClick={printReceipt} className="flex-1 bg-zinc-900 text-white hover:bg-zinc-800"><Printer className="h-4 w-4 mr-2" /> Print</Button>
+                  <Button onClick={() => printReceipt()} className="flex-1 bg-zinc-900 text-white hover:bg-zinc-800"><Printer className="h-4 w-4 mr-2" /> Print</Button>
                   <Button onClick={() => setReceipt(null)} className="flex-1 gold-gradient text-black font-bold"><ShoppingCart className="h-4 w-4 mr-2" /> New Sale</Button>
                 </div>
               </CardContent>
