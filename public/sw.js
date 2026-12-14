@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hoodmart-v2.3.0';
+const CACHE_NAME = 'hoodmart-v2.4.0';
 const urlsToCache = [
   '/',
   '/login',
