@@ -27,6 +27,31 @@ function toInteger(value: unknown, fallback = 0): number {
   return Math.trunc(toNumber(value, fallback))
 }
 
+/**
+ * Postgres column limits. A handful of devices hold corrupted product rows
+ * (a barcode landed in an integer or numeric column) and retried the same
+ * push forever — thousands of "out of range for type integer" and "numeric
+ * field overflow" errors. Such pushes are now acknowledged and skipped (see
+ * impossibleField), so the device stops retrying and the next authoritative
+ * resync replaces the corrupted local row with the server copy.
+ */
+const INT_MAX = 2147483647
+const NUMERIC_MAX = 9999999999999.99 // numeric(15,2)
+
+/** Integer for a 32-bit column, or null when the value cannot fit. */
+function safeInteger(value: unknown, fallback = 0): number | null {
+  const n = toInteger(value, fallback)
+  if (!Number.isFinite(n) || n > INT_MAX || n < -INT_MAX) return null
+  return n
+}
+
+/** Number for a numeric(15,2) column, or null when the value cannot fit. */
+function safeNumeric(value: unknown, fallback = 0): number | null {
+  const n = toNumber(value, fallback)
+  if (!Number.isFinite(n) || Math.abs(n) > NUMERIC_MAX) return null
+  return n
+}
+
 function toBool(value: unknown): boolean {
   return value === true || value === 'true' || value === 1 || value === '1'
 }
@@ -43,18 +68,27 @@ function sanitizePayload(table: string, payload: any): any {
   if (table === 'products') {
     if (typeof clean.name === 'string') clean.name = clean.name.trim()
     for (const key of ['price', 'cost', 'discountPercent']) {
-      if (key in clean) clean[key] = toNumber(clean[key])
+      if (!(key in clean)) continue
+      const n = safeNumeric(clean[key])
+      if (n === null) delete clean[key]
+      else clean[key] = n
     }
     for (const key of ['stock', 'minStock', 'receivingQuantity', 'reorderLevel']) {
-      if (key in clean) clean[key] = toInteger(clean[key])
+      if (!(key in clean)) continue
+      const n = safeInteger(clean[key])
+      if (n === null) delete clean[key]
+      else clean[key] = n
     }
     if ('isSerialized' in clean) clean.isSerialized = toBool(clean.isSerialized)
     if ('deleted' in clean) clean.deleted = toBool(clean.deleted)
   }
 
   if (table === 'sales' || table === 'quotations') {
-    for (const key of ['subtotal', 'discount', 'total']) {
-      if (key in clean) clean[key] = toNumber(clean[key])
+    for (const key of ['subtotal', 'discount', 'total', 'amountPaid', 'changeDue']) {
+      if (!(key in clean)) continue
+      const n = safeNumeric(clean[key])
+      if (n === null) delete clean[key]
+      else clean[key] = n
     }
     // Split payments: keep the per-method legs and coerce their amounts.
     if ('payments' in clean) {
@@ -64,7 +98,7 @@ function sanitizePayload(table: string, payload: any): any {
         .map((leg: any) => {
           const row: Record<string, any> = {
             method: String(leg.method || 'cash'),
-            amount: toNumber(leg.amount),
+            amount: safeNumeric(leg.amount) ?? 0,
           }
           for (const key of ['label', 'reference', 'network', 'number', 'last4']) {
             if (leg[key] != null && leg[key] !== '') row[key] = String(leg[key])
@@ -74,10 +108,63 @@ function sanitizePayload(table: string, payload: any): any {
     }
   }
 
-  if (table === 'expenses' && 'amount' in clean) clean.amount = toNumber(clean.amount)
-  if (table === 'gift_cards' && 'balance' in clean) clean.balance = toNumber(clean.balance)
+  if (table === 'expenses' && 'amount' in clean) {
+    const n = safeNumeric(clean.amount)
+    if (n === null) delete clean.amount
+    else clean.amount = n
+  }
+  if (table === 'gift_cards' && 'balance' in clean) {
+    const n = safeNumeric(clean.balance)
+    if (n === null) delete clean.balance
+    else clean.balance = n
+  }
 
   return clean
+}
+
+/**
+ * Report a field that Postgres cannot store, without changing any data.
+ *
+ * A device holding a corrupted local row (for example a barcode copied into
+ * `stock`) would otherwise retry the same push forever and flood the error
+ * log. Rather than writing a half-valid row, the caller answers success with
+ * `skipped: true`: the device drops the change from its retry queue and the
+ * next authoritative resync replaces the corrupted local row with the server
+ * copy.
+ */
+function impossibleField(table: string, payload: Record<string, any>): string | null {
+  const intKeys =
+    table === 'products' ? ['stock', 'minStock', 'receivingQuantity', 'reorderLevel'] : []
+  const numericKeys =
+    table === 'products'
+      ? ['price', 'cost', 'discountPercent']
+      : table === 'sales' || table === 'quotations'
+        ? ['subtotal', 'discount', 'total', 'amountPaid', 'changeDue']
+        : table === 'expenses'
+          ? ['amount']
+          : table === 'gift_cards'
+            ? ['balance']
+            : []
+
+  for (const key of intKeys) {
+    if (!(key in payload) || payload[key] === null || payload[key] === '') continue
+    const n = toInteger(payload[key])
+    if (!Number.isFinite(n) || n > INT_MAX || n < -INT_MAX) return key
+  }
+  for (const key of numericKeys) {
+    if (!(key in payload) || payload[key] === null || payload[key] === '') continue
+    const n = toNumber(payload[key])
+    if (!Number.isFinite(n) || Math.abs(n) > NUMERIC_MAX) return key
+  }
+  if (table === 'sales' && Array.isArray(payload.payments)) {
+    for (const leg of payload.payments) {
+      if (!leg || typeof leg !== 'object') continue
+      if (leg.amount === null || leg.amount === undefined || leg.amount === '') continue
+      const n = toNumber(leg.amount)
+      if (!Number.isFinite(n) || Math.abs(n) > NUMERIC_MAX) return 'payments.amount'
+    }
+  }
+  return null
 }
 
 export async function POST(request: Request) {
@@ -118,6 +205,24 @@ export async function POST(request: Request) {
     if (op !== 'delete' && (clean.id === undefined || clean.id === null || clean.id === '')) {
       return NextResponse.json({ error: 'Missing id' }, { status: 400 })
     }
+
+    // Never write a half-valid row. A corrupted local copy is acknowledged
+    // (so the device stops retrying) and repaired by the next resync.
+    // Checked against the raw payload: sanitizePayload drops these fields.
+    if (op !== 'delete') {
+      const bad = impossibleField(table, payload)
+      if (bad) {
+        console.warn(`[push] skipped ${table} ${clean.id}: ${bad} out of range`)
+        return NextResponse.json({
+          success: true,
+          skipped: true,
+          reason: `${bad} out of range`,
+          table,
+          id: clean.id,
+        })
+      }
+    }
+
     if (table === 'products' && op !== 'delete' && !clean.name) {
       return NextResponse.json({ error: 'Product name is required' }, { status: 400 })
     }
