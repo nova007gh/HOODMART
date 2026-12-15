@@ -5,7 +5,7 @@ import { AuthGuard, PermissionGuard } from '@/components/auth-guard'
 import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { store, Sale, Product, money, formatDate } from '@/lib/store'
+import { store, Sale, Product, money, formatDate, paymentMethodBreakdown, paymentMethodLabel } from '@/lib/store'
 import { pullTable } from '@/lib/fresh-data'
 import { generateSalesPDF, generateInventoryPDF, downloadPDF, SalesReportData, InventoryReportData } from '@/lib/reports/pdf'
 import { Calendar, FileText, Printer, TrendingUp, Package, DollarSign, BarChart3, Download, ListChecks, Lightbulb, Coins, RefreshCw } from 'lucide-react'
@@ -88,8 +88,9 @@ export default function ReportsPage() {
     filteredSales.forEach((s) => {
       const day = s.timestamp.slice(0, 10)
       byDay[day] = (byDay[day] || 0) + s.total
-      const pm = s.paymentMethod || 'cash'
-      byPayment[pm] = (byPayment[pm] || 0) + s.total
+      paymentMethodBreakdown(s).forEach(({ method, amount }) => {
+        byPayment[method] = (byPayment[method] || 0) + amount
+      })
       s.items.forEach((i) => {
         const cur = productMap.get(i.id) || { name: i.name, qty: 0, total: 0 }
         cur.qty += i.qty
@@ -369,7 +370,7 @@ export default function ReportsPage() {
                         <tr key={s.id} className="border-b border-zinc-800/50">
                           <td className="py-2 px-3 text-zinc-300 whitespace-nowrap">{formatDateTime(s.timestamp)}</td>
                           <td className="py-2 px-3 text-zinc-400">{s.items.map((i) => `${i.qty}x ${i.name}`).join(', ')}</td>
-                          <td className="py-2 px-3 text-zinc-400 capitalize">{s.paymentMethod || 'cash'}</td>
+                          <td className="py-2 px-3 text-zinc-400">{paymentMethodLabel(s.paymentMethod)}</td>
                           <td className="py-2 px-3 text-right text-zinc-400">{money(s.discount)}</td>
                           <td className="py-2 px-3 text-right text-white font-medium">{money(s.total)}</td>
                         </tr>

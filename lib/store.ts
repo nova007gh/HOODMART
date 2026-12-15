@@ -49,6 +49,23 @@ export interface CartItem extends Product {
   qty: number
 }
 
+export type PaymentMethod = 'cash' | 'card' | 'mobile'
+/** Payment method stored on a sale. "split" means more than one was used. */
+export type SalePaymentMethod = PaymentMethod | 'split'
+
+/** One leg of a sale payment. A split sale has two or more of these. */
+export interface SalePayment {
+  method: PaymentMethod
+  /** Amount applied to this method (what the customer handed over for it). */
+  amount: number
+  /** Human-readable label, e.g. "Mobile Money · MTN". */
+  label?: string
+  reference?: string
+  network?: string
+  number?: string
+  last4?: string
+}
+
 export interface Sale {
   id: string
   items: CartItem[]
@@ -57,12 +74,14 @@ export interface Sale {
   total: number
   timestamp: string
   customer?: string
-  paymentMethod?: 'cash' | 'card' | 'mobile'
+  paymentMethod?: SalePaymentMethod
   /** Human-readable label chosen at checkout, e.g. "Mobile Money · MTN". */
   paymentType?: string
+  /** Every payment leg when the customer paid with more than one method. */
+  payments?: SalePayment[]
   /** Mobile money / card terminal reference, when supplied. */
   paymentReference?: string
-  /** Cash tendered and change given (cash sales only). */
+  /** Cash tendered (total paid) and change given. */
   amountPaid?: number
   changeDue?: number
   mobileNetwork?: string
@@ -598,6 +617,46 @@ export const store = {
 
 export function money(n: number) {
   return 'GH₵' + Number(n).toFixed(2)
+}
+
+/** Friendly label for a stored payment method value. */
+export function paymentMethodLabel(method?: string): string {
+  switch (String(method || '').toLowerCase()) {
+    case 'cash': return 'Cash'
+    case 'mobile': return 'Mobile Money'
+    case 'card': return 'Card'
+    case 'split': return 'Split payment'
+    default: return method ? method.charAt(0).toUpperCase() + method.slice(1) : 'Unknown'
+  }
+}
+
+/**
+ * Split a sale's amount across the payment methods actually used.
+ *
+ * Split sales record each leg in `payments`; the amount handed over can be
+ * higher than the sale total (the difference is change), so the legs are
+ * scaled down to the sale total before being reported as revenue.
+ */
+export function paymentMethodBreakdown(sale: Sale): { method: string; amount: number }[] {
+  const legs = (sale.payments || []).filter((p) => p && Number(p.amount) > 0)
+  if (!legs.length) {
+    return [{ method: sale.paymentMethod || 'cash', amount: Number(sale.total) || 0 }]
+  }
+
+  const byMethod: Record<string, number> = {}
+  for (const leg of legs) {
+    const method = leg.method || 'cash'
+    byMethod[method] = (byMethod[method] || 0) + Number(leg.amount)
+  }
+
+  const handedOver = Object.values(byMethod).reduce((sum, amount) => sum + amount, 0)
+  const total = Number(sale.total) || 0
+  const scale = handedOver > 0 && total > 0 && handedOver > total ? total / handedOver : 1
+
+  return Object.entries(byMethod).map(([method, amount]) => ({
+    method,
+    amount: Math.round(amount * scale * 100) / 100,
+  }))
 }
 
 export { formatDate, formatDateTime } from '@/lib/utils'

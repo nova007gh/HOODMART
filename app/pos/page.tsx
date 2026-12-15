@@ -7,7 +7,7 @@ import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { store, Product, Discount, CartItem, computeTotals, money, Sale, Branch, Customer, formatDateTime } from '@/lib/store'
+import { store, Product, Discount, CartItem, computeTotals, money, Sale, SalePayment, Branch, Customer, formatDateTime } from '@/lib/store'
 import { getSession, hasPermission, PERMISSIONS, recoverStoreId } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
 import { onDataChanged } from '@/lib/live-sync'
@@ -22,6 +22,27 @@ import { CashierCard } from '@/components/cashier-card'
 import { CloseDaySales } from '@/components/close-day-sales'
 import { Pagination } from '@/components/pagination'
 import toast from 'react-hot-toast'
+
+/** One editable payment leg in the split-payment checkout. */
+interface SplitLine {
+  key: string
+  method: 'cash' | 'mobile' | 'card'
+  amount: string
+  network: 'MTN' | 'Telecel' | 'AirtelTigo'
+  number: string
+  reference: string
+  last4: string
+}
+
+const makeSplitLine = (method: SplitLine['method'] = 'cash', amount = ''): SplitLine => ({
+  key: Math.random().toString(36).slice(2, 9),
+  method,
+  amount,
+  network: 'MTN',
+  number: '',
+  reference: '',
+  last4: '',
+})
 
 export default function POSPage() {
   useEffect(() => {}, [])
@@ -44,6 +65,8 @@ export default function POSPage() {
   const [mobileNumber, setMobileNumber] = useState('')
   const [paymentReference, setPaymentReference] = useState('')
   const [cardLast4, setCardLast4] = useState('')
+  const [splitMode, setSplitMode] = useState(false)
+  const [splitLines, setSplitLines] = useState<SplitLine[]>([])
   const [searchFocused, setSearchFocused] = useState(false)
   const [highlighted, setHighlighted] = useState(0)
   const [suspended, setSuspended] = useState(store.getSuspended())
@@ -267,6 +290,8 @@ export default function POSPage() {
     setMobileNetwork('MTN')
     setPaymentReference('')
     setCardLast4('')
+    setSplitMode(false)
+    setSplitLines([])
     setShowPayment(true)
   }
 
@@ -307,11 +332,69 @@ export default function POSPage() {
     let amountPaid: number | undefined
     let changeDue: number | undefined
     let paymentType = 'Cash'
+    let saleMethod: Sale['paymentMethod'] = paymentMethod
     let normalisedMobile = ''
     let last4 = ''
-    const reference = paymentReference.trim()
+    let reference = paymentReference.trim()
+    let network: string | undefined = paymentMethod === 'mobile' ? mobileNetwork : undefined
+    let payments: SalePayment[] | undefined
 
-    if (paymentMethod === 'cash') {
+    if (splitMode) {
+      const legs: SalePayment[] = []
+      for (const line of splitLines) {
+        const amount = Math.round((parseFloat(line.amount) || 0) * 100) / 100
+        if (amount <= 0) continue
+        if (line.method === 'mobile') {
+          const digits = line.number.replace(/\D/g, '')
+          if (!/^(0\d{9}|233\d{9})$/.test(digits)) {
+            return toast.error(`Enter a valid mobile money number for the ${money(amount)} mobile payment`)
+          }
+          legs.push({
+            method: 'mobile',
+            amount,
+            label: `Mobile Money · ${line.network}`,
+            network: line.network,
+            number: digits,
+            reference: line.reference.trim() || undefined,
+          })
+        } else if (line.method === 'card') {
+          const digits = line.last4.trim()
+          if (!/^\d{4}$/.test(digits)) {
+            return toast.error(`Enter the last 4 digits for the ${money(amount)} card payment`)
+          }
+          legs.push({
+            method: 'card',
+            amount,
+            label: 'Card',
+            last4: digits,
+            reference: line.reference.trim() || undefined,
+          })
+        } else {
+          legs.push({ method: 'cash', amount, label: 'Cash' })
+        }
+      }
+
+      if (legs.length < 2) {
+        return toast.error('A split payment needs at least two payment methods with amounts')
+      }
+
+      const paid = Math.round(legs.reduce((sum, leg) => sum + leg.amount, 0) * 100) / 100
+      if (paid + 0.001 < totals.total) {
+        return toast.error(`${money(Math.round((totals.total - paid) * 100) / 100)} is still unpaid`)
+      }
+
+      payments = legs
+      amountPaid = paid
+      changeDue = Math.max(0, Math.round((paid - totals.total) * 100) / 100)
+      saleMethod = 'split'
+      paymentType = 'Split · ' + legs.map((leg) => `${leg.label || leg.method} ${money(leg.amount)}`).join(' + ')
+      const mobileLeg = legs.find((leg) => leg.method === 'mobile')
+      const cardLeg = legs.find((leg) => leg.method === 'card')
+      normalisedMobile = mobileLeg?.number || ''
+      network = mobileLeg?.network
+      last4 = cardLeg?.last4 || ''
+      reference = legs.find((leg) => leg.reference)?.reference || reference
+    } else if (paymentMethod === 'cash') {
       const received = parseFloat(cashReceived)
       if (!Number.isFinite(received) || received < totals.total) {
         return toast.error('Enter the cash received — it must be at least the total')
@@ -356,12 +439,13 @@ export default function POSPage() {
       subtotal: totals.subtotal,
       total: totals.total,
       timestamp: new Date().toISOString(),
-      paymentMethod,
+      paymentMethod: saleMethod,
       paymentType,
+      payments,
       paymentReference: reference || undefined,
       amountPaid,
       changeDue,
-      mobileNetwork: paymentMethod === 'mobile' ? mobileNetwork : undefined,
+      mobileNetwork: normalisedMobile ? network : undefined,
       mobileNumber: normalisedMobile || undefined,
       cardLast4: last4 || undefined,
       branchId: branchId || undefined,
@@ -376,6 +460,18 @@ export default function POSPage() {
   }
 
   const paymentSummary = (s: Sale): string[] => {
+    if (s.payments && s.payments.length > 0) {
+      const bits = s.payments.map((p) => {
+        const detail = [
+          p.method === 'mobile' ? p.number : undefined,
+          p.method === 'card' && p.last4 ? `•••• ${p.last4}` : undefined,
+          p.reference ? `Ref ${p.reference}` : undefined,
+        ].filter(Boolean).join(' · ')
+        return `${p.label || p.method} ${money(Number(p.amount))}${detail ? ` (${detail})` : ''}`
+      })
+      if ((s.changeDue ?? 0) > 0) bits.push(`Change ${money(s.changeDue ?? 0)}`)
+      return bits
+    }
     const bits: string[] = [s.paymentType || s.paymentMethod || 'Payment']
     if (s.paymentMethod === 'cash' && s.amountPaid != null) {
       bits.push(`Cash received ${money(s.amountPaid)}`)
@@ -583,6 +679,34 @@ export default function POSPage() {
     { value: 'mobile' as const, label: 'Mobile Money', hint: 'MTN · Telecel · AirtelTigo', Icon: Smartphone },
     { value: 'card' as const, label: 'Card', hint: 'Debit / credit', Icon: CreditCard },
   ]
+
+  const splitPaid = useMemo(
+    () => splitLines.reduce((sum, line) => sum + (parseFloat(line.amount) || 0), 0),
+    [splitLines]
+  )
+  const splitRemaining = Math.max(0, Math.round((totals.total - splitPaid) * 100) / 100)
+  const splitChange = Math.max(0, Math.round((splitPaid - totals.total) * 100) / 100)
+
+  const updateSplitLine = (key: string, patch: Partial<SplitLine>) =>
+    setSplitLines((lines) => lines.map((line) => (line.key === key ? { ...line, ...patch } : line)))
+
+  const addSplitLine = (method: SplitLine['method'] = 'cash') =>
+    setSplitLines((lines) => [...lines, makeSplitLine(method)])
+
+  const removeSplitLine = (key: string) =>
+    setSplitLines((lines) => lines.filter((line) => line.key !== key))
+
+  const toggleSplit = () => {
+    if (splitMode) {
+      setSplitMode(false)
+      return
+    }
+    // Seed a sensible two-way split: half on the chosen method, half in cash.
+    const half = Math.round((totals.total / 2) * 100) / 100
+    const remainder = Math.round((totals.total - half) * 100) / 100
+    setSplitLines([makeSplitLine(paymentMethod, half ? half.toFixed(2) : ''), makeSplitLine('cash', remainder ? remainder.toFixed(2) : '')])
+    setSplitMode(true)
+  }
 
   return (
     <AuthGuard>
@@ -1082,6 +1206,118 @@ export default function POSPage() {
                   <p className="mt-1 text-xs text-zinc-400">{cart.reduce((a, i) => a + i.qty, 0)} item(s)</p>
                 </div>
 
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-white">Split payment</p>
+                    <p className="text-[11px] text-zinc-500">Customer pays with more than one method — e.g. part cash, part MoMo.</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={splitMode}
+                    aria-label="Split payment"
+                    onClick={toggleSplit}
+                    className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors ${splitMode ? 'border-yellow-500 bg-yellow-500/80' : 'border-zinc-700 bg-zinc-800'}`}
+                  >
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${splitMode ? 'left-[26px]' : 'left-0.5'}`} />
+                  </button>
+                </div>
+
+                {splitMode && (
+                  <div className="space-y-3">
+                    {splitLines.map((line, index) => (
+                      <div key={line.key} className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Payment {index + 1}</span>
+                          {splitLines.length > 2 && (
+                            <button type="button" onClick={() => removeSplitLine(line.key)} className="rounded p-1 text-zinc-500 hover:bg-red-900/30 hover:text-red-400" aria-label={`Remove payment ${index + 1}`}>
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {paymentChoices.map(({ value, label, Icon }) => (
+                            <button
+                              key={value}
+                              type="button"
+                              onClick={() => updateSplitLine(line.key, { method: value })}
+                              className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${line.method === value ? 'border-yellow-500 bg-yellow-500/10 text-yellow-400' : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600'}`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs text-zinc-400">Amount (GH₵)</label>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.01"
+                            value={line.amount}
+                            onChange={(e) => updateSplitLine(line.key, { amount: e.target.value })}
+                            placeholder="0.00"
+                            className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-lg font-semibold text-white"
+                          />
+                        </div>
+                        {line.method === 'mobile' && (
+                          <>
+                            <div className="space-y-1">
+                              <label className="text-xs text-zinc-400">Mobile money network</label>
+                              <select value={line.network} onChange={(e) => updateSplitLine(line.key, { network: e.target.value as SplitLine['network'] })} className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-sm text-white">
+                                <option value="MTN">MTN MoMo</option>
+                                <option value="Telecel">Telecel Cash</option>
+                                <option value="AirtelTigo">AirtelTigo Money</option>
+                              </select>
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-xs text-zinc-400">Customer mobile number</label>
+                              <input value={line.number} onChange={(e) => updateSplitLine(line.key, { number: e.target.value })} placeholder="024 000 0000" inputMode="tel" className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-sm text-white" />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-xs text-zinc-400">Transaction ID / reference (optional)</label>
+                              <input value={line.reference} onChange={(e) => updateSplitLine(line.key, { reference: e.target.value })} placeholder="e.g. MoMo reference" className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-sm text-white" />
+                            </div>
+                          </>
+                        )}
+                        {line.method === 'card' && (
+                          <>
+                            <div className="space-y-1">
+                              <label className="text-xs text-zinc-400">Card last 4 digits</label>
+                              <input value={line.last4} onChange={(e) => updateSplitLine(line.key, { last4: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder="1234" inputMode="numeric" className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-lg font-semibold tracking-[0.3em] text-white" />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-xs text-zinc-400">Approval code / reference (optional)</label>
+                              <input value={line.reference} onChange={(e) => updateSplitLine(line.key, { reference: e.target.value })} placeholder="Terminal approval code" className="w-full rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-sm text-white" />
+                            </div>
+                          </>
+                        )}
+                        {line.method === 'cash' && (
+                          <p className="text-[11px] text-zinc-500">Cash handed over for this part of the bill.</p>
+                        )}
+                      </div>
+                    ))}
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => addSplitLine('cash')} className="border-zinc-700 text-zinc-300"><Plus className="mr-1 h-3.5 w-3.5" /> Cash</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => addSplitLine('mobile')} className="border-zinc-700 text-zinc-300"><Plus className="mr-1 h-3.5 w-3.5" /> MoMo</Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => addSplitLine('card')} className="border-zinc-700 text-zinc-300"><Plus className="mr-1 h-3.5 w-3.5" /> Card</Button>
+                    </div>
+
+                    <div className="space-y-1 rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-sm text-zinc-300">
+                      <div className="flex justify-between"><span>Total to pay</span><span className="font-semibold text-white">{money(totals.total)}</span></div>
+                      <div className="flex justify-between"><span>Payments entered</span><span className="font-semibold text-white">{money(splitPaid)}</span></div>
+                      {splitRemaining > 0 ? (
+                        <div className="flex justify-between text-yellow-400"><span>Still to pay</span><span className="font-bold">{money(splitRemaining)}</span></div>
+                      ) : (
+                        <div className="flex justify-between text-green-400"><span>Change to give</span><span className="font-bold">{money(splitChange)}</span></div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!splitMode && (<>
                 <div className="grid grid-cols-3 gap-2">
                   {paymentChoices.map(({ value, label, Icon }) => (
                     <button
@@ -1163,6 +1399,7 @@ export default function POSPage() {
                     <p className="text-xs text-zinc-500">Use the card terminal first, then record the last 4 digits here so the sale can be matched to the terminal slip.</p>
                   </div>
                 )}
+                </>)}
 
                 <div className="space-y-1 border-t border-zinc-800 pt-3 text-sm text-zinc-400">
                   <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
@@ -1172,8 +1409,8 @@ export default function POSPage() {
 
                 <div className="flex gap-2 pb-2">
                   <Button type="button" variant="outline" onClick={() => setShowPayment(false)} className="flex-1 border-zinc-700 text-zinc-300">Back to cart</Button>
-                  <Button type="button" onClick={confirmPayment} className="flex-[2] gold-gradient font-bold text-black">
-                    Complete Sale <ArrowRight className="ml-1 h-4 w-4" />
+                  <Button type="button" onClick={confirmPayment} disabled={splitMode && splitRemaining > 0} className="flex-[2] gold-gradient font-bold text-black disabled:opacity-50">
+                    {splitMode && splitRemaining > 0 ? `Complete Sale · ${money(splitRemaining)} left` : 'Complete Sale'} <ArrowRight className="ml-1 h-4 w-4" />
                   </Button>
                 </div>
               </CardContent>

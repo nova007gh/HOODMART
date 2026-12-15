@@ -1,4 +1,4 @@
-import { store, Sale, Product, Customer, Branch } from '@/lib/store'
+import { store, Sale, Product, Customer, Branch, paymentMethodBreakdown } from '@/lib/store'
 import { DateRange, isInDateRange } from './date-range'
 
 export interface SalesSummary {
@@ -127,10 +127,11 @@ export function getSalesSummary(range: DateRange): SalesSummary {
   const totalItemsSold = sales.reduce((s, x) => s + x.items.reduce((is, i) => is + i.qty, 0), 0)
   const paymentBreakdown: Record<string, { count: number; total: number }> = {}
   sales.forEach((s) => {
-    const method = s.paymentMethod || 'unknown'
-    if (!paymentBreakdown[method]) paymentBreakdown[method] = { count: 0, total: 0 }
-    paymentBreakdown[method].count++
-    paymentBreakdown[method].total += s.total
+    paymentMethodBreakdown(s).forEach(({ method, amount }) => {
+      if (!paymentBreakdown[method]) paymentBreakdown[method] = { count: 0, total: 0 }
+      paymentBreakdown[method].count++
+      paymentBreakdown[method].total += amount
+    })
   })
 
   return {

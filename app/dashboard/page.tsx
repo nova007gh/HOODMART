@@ -5,7 +5,7 @@ import { AuthGuard } from '@/components/auth-guard'
 import { DashboardLayout } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { store, Product, Sale, money, formatDate } from '@/lib/store'
+import { store, Product, Sale, money, formatDate, paymentMethodBreakdown, paymentMethodLabel } from '@/lib/store'
 import { useAuth } from '@/hooks/useAuth'
 import { hasPermission, recoverStoreId } from '@/lib/auth'
 import { pullTable } from '@/lib/fresh-data'
@@ -236,12 +236,14 @@ export default function DashboardPage() {
   }, [sales])
   const maxTop = Math.max(1, ...topProducts.map((p) => p.qty))
 
-  // Payment method breakdown
+  // Payment method breakdown (split payments are spread across the methods used)
   const paymentBreakdown = useMemo(() => {
     const map: Record<string, number> = {}
     sales.forEach((s) => {
-      const method = s.paymentMethod || 'Cash'
-      map[method] = (map[method] || 0) + s.total
+      paymentMethodBreakdown(s).forEach(({ method, amount }) => {
+        const label = paymentMethodLabel(method)
+        map[label] = (map[label] || 0) + amount
+      })
     })
     const entries = Object.entries(map).sort((a, b) => b[1] - a[1])
     const total = entries.reduce((s, [, v]) => s + v, 0) || 1

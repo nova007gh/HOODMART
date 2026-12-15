@@ -74,18 +74,34 @@ export default function ReceiptPage() {
         <h1 className="text-center font-bold text-xl tracking-wider">{storeName}</h1>
         <p className="text-center text-xs text-zinc-600">{formatDateTime(sale.timestamp)}</p>
         <p className="text-center text-xs text-zinc-600">{sale.paymentType || sale.paymentMethod || 'Payment'}</p>
-        {sale.paymentMethod === 'cash' && sale.amountPaid != null && (
-          <p className="text-center text-xs text-zinc-600">
-            Received {money(sale.amountPaid)}{(sale.changeDue ?? 0) > 0 ? ` · Change ${money(sale.changeDue ?? 0)}` : ''}
-          </p>
+        {sale.payments && sale.payments.length > 0 ? (
+          <div className="text-center text-xs text-zinc-600 space-y-0.5">
+            {sale.payments.map((leg, index) => (
+              <p key={`${leg.method}-${index}`}>
+                {leg.label || leg.method} — {money(Number(leg.amount))}
+                {leg.method === 'mobile' && leg.number ? ` · ${leg.number}` : ''}
+                {leg.method === 'card' && leg.last4 ? ` · •••• ${leg.last4}` : ''}
+                {leg.reference ? ` · Ref ${leg.reference}` : ''}
+              </p>
+            ))}
+            {(sale.changeDue ?? 0) > 0 && <p>Change {money(sale.changeDue ?? 0)}</p>}
+          </div>
+        ) : (
+          <>
+            {sale.paymentMethod === 'cash' && sale.amountPaid != null && (
+              <p className="text-center text-xs text-zinc-600">
+                Received {money(sale.amountPaid)}{(sale.changeDue ?? 0) > 0 ? ` · Change ${money(sale.changeDue ?? 0)}` : ''}
+              </p>
+            )}
+            {sale.paymentMethod === 'mobile' && sale.mobileNumber && (
+              <p className="text-center text-xs text-zinc-600">{sale.mobileNetwork ? `${sale.mobileNetwork} ` : ''}{sale.mobileNumber}</p>
+            )}
+            {sale.paymentMethod === 'card' && sale.cardLast4 && (
+              <p className="text-center text-xs text-zinc-600">Card •••• {sale.cardLast4}</p>
+            )}
+            {sale.paymentReference && <p className="text-center text-xs text-zinc-600">Ref: {sale.paymentReference}</p>}
+          </>
         )}
-        {sale.paymentMethod === 'mobile' && sale.mobileNumber && (
-          <p className="text-center text-xs text-zinc-600">{sale.mobileNetwork ? `${sale.mobileNetwork} ` : ''}{sale.mobileNumber}</p>
-        )}
-        {sale.paymentMethod === 'card' && sale.cardLast4 && (
-          <p className="text-center text-xs text-zinc-600">Card •••• {sale.cardLast4}</p>
-        )}
-        {sale.paymentReference && <p className="text-center text-xs text-zinc-600">Ref: {sale.paymentReference}</p>}
         {sale.branchId && <p className="text-center text-xs text-zinc-600">Branch: {sale.branchId}</p>}
         <p className="text-center text-xs text-zinc-600">Served by: {sale.userName || sale.userEmail || 'Unknown'}</p>
 

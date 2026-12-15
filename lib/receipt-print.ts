@@ -39,21 +39,38 @@ export function receiptDocument(sale: Sale, storeName: string): string {
     .join('')
 
   const paymentRows: string[] = []
-  if (s.amountPaid != null && Number(s.amountPaid) > 0) {
-    paymentRows.push(`<div class="row"><span>Cash received</span><span>${money(Number(s.amountPaid))}</span></div>`)
-  }
-  if (s.changeDue != null && Number(s.changeDue) > 0) {
-    paymentRows.push(`<div class="row"><span>Change</span><span>${money(Number(s.changeDue))}</span></div>`)
-  }
-  if (s.mobileNetwork || s.mobileNumber) {
-    const label = [s.mobileNetwork, s.mobileNumber].filter(Boolean).join(' · ')
-    paymentRows.push(`<div class="row"><span>Mobile money</span><span>${escapeHtml(label)}</span></div>`)
-  }
-  if (s.cardLast4) {
-    paymentRows.push(`<div class="row"><span>Card</span><span>•••• ${escapeHtml(s.cardLast4)}</span></div>`)
-  }
-  if (s.paymentReference) {
-    paymentRows.push(`<div class="row"><span>Reference</span><span>${escapeHtml(s.paymentReference)}</span></div>`)
+  const splitLegs = Array.isArray(s.payments) ? s.payments.filter((leg) => leg && Number(leg.amount) > 0) : []
+  if (splitLegs.length > 0) {
+    for (const leg of splitLegs) {
+      const label = leg.label || (leg.method === 'mobile' ? 'Mobile Money' : leg.method === 'card' ? 'Card' : 'Cash')
+      paymentRows.push(`<div class="row"><span>${escapeHtml(label)}</span><span>${money(Number(leg.amount))}</span></div>`)
+      const detail = [
+        leg.method === 'mobile' ? leg.number : undefined,
+        leg.method === 'card' && leg.last4 ? `•••• ${leg.last4}` : undefined,
+        leg.reference ? `Ref ${leg.reference}` : undefined,
+      ].filter(Boolean).join(' · ')
+      if (detail) paymentRows.push(`<div class="row"><span></span><span class="detail">${escapeHtml(detail)}</span></div>`)
+    }
+    if (s.changeDue != null && Number(s.changeDue) > 0) {
+      paymentRows.push(`<div class="row"><span>Change</span><span>${money(Number(s.changeDue))}</span></div>`)
+    }
+  } else {
+    if (s.amountPaid != null && Number(s.amountPaid) > 0) {
+      paymentRows.push(`<div class="row"><span>Cash received</span><span>${money(Number(s.amountPaid))}</span></div>`)
+    }
+    if (s.changeDue != null && Number(s.changeDue) > 0) {
+      paymentRows.push(`<div class="row"><span>Change</span><span>${money(Number(s.changeDue))}</span></div>`)
+    }
+    if (s.mobileNetwork || s.mobileNumber) {
+      const label = [s.mobileNetwork, s.mobileNumber].filter(Boolean).join(' · ')
+      paymentRows.push(`<div class="row"><span>Mobile money</span><span>${escapeHtml(label)}</span></div>`)
+    }
+    if (s.cardLast4) {
+      paymentRows.push(`<div class="row"><span>Card</span><span>•••• ${escapeHtml(s.cardLast4)}</span></div>`)
+    }
+    if (s.paymentReference) {
+      paymentRows.push(`<div class="row"><span>Reference</span><span>${escapeHtml(s.paymentReference)}</span></div>`)
+    }
   }
 
   return `<!doctype html>
@@ -78,6 +95,7 @@ export function receiptDocument(sale: Sale, storeName: string): string {
   .muted { font-size: 11px; text-align: center; margin: 0; }
   .rule { border: 0; border-top: 1px dashed #000; margin: 7px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; }
+  .detail { color: #333; font-size: 11px; }
   .item { margin: 1px 0; }
   .name { flex: 1 1 auto; word-break: break-word; }
   .name + span { flex: 0 0 auto; white-space: nowrap; }
@@ -90,7 +108,7 @@ export function receiptDocument(sale: Sale, storeName: string): string {
 <body>
   <h1>${escapeHtml(storeName || 'HOODMART')}</h1>
   <p class="muted">${escapeHtml(formatDateTime(sale.timestamp))}</p>
-  <p class="muted">${escapeHtml((sale.paymentMethod || 'cash').toUpperCase())}</p>
+  <p class="muted">${escapeHtml(sale.paymentMethod === 'split' ? 'SPLIT PAYMENT' : (sale.paymentMethod || 'cash').toUpperCase())}</p>
   ${sale.branchId ? `<p class="muted">Branch: ${escapeHtml(sale.branchId)}</p>` : ''}
   <p class="muted">Served by: ${escapeHtml(sale.userName || sale.userEmail || 'Unknown')}</p>
 

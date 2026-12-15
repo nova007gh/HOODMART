@@ -56,6 +56,22 @@ function sanitizePayload(table: string, payload: any): any {
     for (const key of ['subtotal', 'discount', 'total']) {
       if (key in clean) clean[key] = toNumber(clean[key])
     }
+    // Split payments: keep the per-method legs and coerce their amounts.
+    if ('payments' in clean) {
+      const legs = Array.isArray(clean.payments) ? clean.payments : []
+      clean.payments = legs
+        .filter((leg: any) => leg && typeof leg === 'object')
+        .map((leg: any) => {
+          const row: Record<string, any> = {
+            method: String(leg.method || 'cash'),
+            amount: toNumber(leg.amount),
+          }
+          for (const key of ['label', 'reference', 'network', 'number', 'last4']) {
+            if (leg[key] != null && leg[key] !== '') row[key] = String(leg[key])
+          }
+          return row
+        })
+    }
   }
 
   if (table === 'expenses' && 'amount' in clean) clean.amount = toNumber(clean.amount)
